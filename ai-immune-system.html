@@ -1,0 +1,741 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>AI Immune System — Digital Twin</title>
+<style>
+  :root{
+    --cyan:#38bdf8; --emerald:#34d399; --red:#f43f5e; --amber:#fbbf24;
+    --ink:#e6f1ff; --dim:#7c93b3; --panel:rgba(9,16,32,.62); --line:rgba(90,140,200,.22);
+  }
+  *{box-sizing:border-box}
+  html,body{margin:0;height:100%;overflow:hidden;background:#0d1930;color:var(--ink);
+    font-family:"SF Mono",ui-monospace,"Cascadia Mono",Menlo,Consolas,monospace;
+    -webkit-font-smoothing:antialiased;}
+  #app{position:fixed;inset:0}
+  canvas{display:block}
+
+  /* ---------- HUD ---------- */
+  .hud{position:fixed;pointer-events:none;z-index:10}
+  .panel{background:var(--panel);border:1px solid var(--line);border-radius:12px;
+    backdrop-filter:blur(9px);-webkit-backdrop-filter:blur(9px);
+    box-shadow:0 0 0 1px rgba(255,255,255,.02),0 18px 50px rgba(0,0,0,.5)}
+
+  /* top-left runtime panel */
+  #runtime{top:22px;left:22px;width:290px;padding:16px 18px}
+  #runtime h1{margin:0 0 2px;font-size:12px;letter-spacing:.28em;color:var(--dim);font-weight:600}
+  #runtime .sub{font-size:10px;letter-spacing:.18em;color:#4d668a;margin-bottom:14px}
+  .statusPill{display:inline-flex;align-items:center;gap:8px;font-size:12px;font-weight:600;
+    letter-spacing:.14em;padding:6px 12px;border-radius:999px;border:1px solid currentColor;
+    transition:color .4s, background .4s}
+  .statusPill .dot{width:8px;height:8px;border-radius:50%;background:currentColor;
+    box-shadow:0 0 10px currentColor}
+  .nodes{margin-top:16px;display:grid;gap:9px}
+  .nrow{display:flex;align-items:center;gap:10px;font-size:12px}
+  .nrow .swatch{width:9px;height:9px;border-radius:50%;background:var(--dim);
+    box-shadow:0 0 8px transparent;transition:background .3s,box-shadow .3s}
+  .nrow .nname{flex:1;color:#b9cbe6}
+  .nrow .nstat{font-size:10px;letter-spacing:.12em;color:var(--dim)}
+
+  /* risk meter */
+  #risk{top:22px;right:22px;width:270px;padding:16px 18px}
+  #risk .lbl{display:flex;justify-content:space-between;align-items:baseline;
+    font-size:11px;letter-spacing:.2em;color:var(--dim)}
+  #risk .val{font-size:22px;font-weight:700;color:var(--ink);
+    font-variant-numeric:tabular-nums;transition:color .3s}
+  .bar{margin-top:10px;height:9px;border-radius:6px;background:rgba(255,255,255,.06);overflow:hidden}
+  .bar>i{display:block;height:100%;width:0%;border-radius:6px;
+    background:linear-gradient(90deg,var(--emerald),var(--amber) 55%,var(--red));
+    transition:width .25s ease}
+  /* policy contract */
+  #policy{margin-top:14px;padding-top:14px;border-top:1px solid var(--line)}
+  #policy .prow{display:flex;justify-content:space-between;align-items:center}
+  #policy .ptitle{font-size:11px;letter-spacing:.2em;color:var(--dim)}
+  #policy .pstate{font-size:11px;font-weight:700;letter-spacing:.16em;color:var(--dim);
+    padding:3px 9px;border-radius:6px;border:1px solid currentColor;transition:color .4s}
+  #policy .prule{margin-top:8px;font-size:10.5px;color:#5f7ba3;min-height:14px;letter-spacing:.04em}
+
+  /* event log */
+  #log{bottom:22px;left:22px;width:360px;max-width:44vw;padding:14px 16px}
+  #log h2{margin:0 0 9px;font-size:10px;letter-spacing:.28em;color:var(--dim);font-weight:600}
+  #loglines{display:flex;flex-direction:column;gap:5px;font-size:11.5px;line-height:1.35;
+    max-height:168px;overflow:hidden}
+  .lg{opacity:0;transform:translateY(6px);animation:lgin .35s forwards;color:#9db4d6}
+  .lg .t{color:#41597c;margin-right:8px}
+  .lg.warn{color:var(--amber)} .lg.bad{color:var(--red)} .lg.good{color:var(--emerald)}
+  .lg .k{color:#6f89b0}
+  @keyframes lgin{to{opacity:1;transform:none}}
+
+  /* phase banner */
+  #phase{top:50%;left:50%;transform:translate(-50%,-50%);text-align:center;
+    z-index:9;pointer-events:none;opacity:0;transition:opacity .5s}
+  #phase .big{font-size:34px;font-weight:800;letter-spacing:.12em;
+    text-shadow:0 0 30px currentColor;margin:0}
+  #phase .small{font-size:12px;letter-spacing:.4em;color:var(--dim);margin-top:8px}
+
+  /* controls */
+  #ctl{bottom:22px;right:22px;display:flex;gap:10px;align-items:center;pointer-events:auto}
+  #ctl button{pointer-events:auto;cursor:pointer;font:inherit;font-size:12px;letter-spacing:.14em;
+    color:var(--ink);background:var(--panel);border:1px solid var(--line);border-radius:10px;
+    padding:11px 18px;backdrop-filter:blur(9px);transition:.18s;font-weight:600}
+  #ctl button:hover{border-color:var(--cyan);color:#fff;box-shadow:0 0 18px rgba(56,189,248,.35)}
+  #ctl button.primary{border-color:rgba(52,211,153,.5);color:var(--emerald)}
+  #ctl button.primary:hover{box-shadow:0 0 18px rgba(52,211,153,.4)}
+  .timeline{position:fixed;left:50%;bottom:24px;transform:translateX(-50%);width:340px;
+    height:4px;border-radius:4px;background:rgba(255,255,255,.08);z-index:10;pointer-events:none}
+  .timeline>i{display:block;height:100%;width:0;border-radius:4px;
+    background:linear-gradient(90deg,var(--cyan),var(--emerald));box-shadow:0 0 10px var(--cyan)}
+
+  #hint{position:fixed;left:50%;bottom:44px;transform:translateX(-50%);z-index:10;
+    font-size:10.5px;letter-spacing:.22em;color:#455f83;pointer-events:none}
+
+  /* boot / error */
+  #boot{position:fixed;inset:0;display:flex;align-items:center;justify-content:center;
+    z-index:50;background:#0d1930;flex-direction:column;gap:14px;color:var(--dim);
+    letter-spacing:.2em;font-size:12px;transition:opacity .6s}
+  #boot .ring{width:34px;height:34px;border:2px solid rgba(90,140,200,.2);
+    border-top-color:var(--cyan);border-radius:50%;animation:spin 1s linear infinite}
+  @keyframes spin{to{transform:rotate(360deg)}}
+  #err{max-width:560px;text-align:center;color:#b9cbe6;line-height:1.6;font-size:12.5px;letter-spacing:.02em}
+  #err code{color:var(--cyan)}
+</style>
+</head>
+<body>
+<div id="app"></div>
+
+<!-- boot / fallback -->
+<div id="boot"><div class="ring"></div><div>INITIALIZING AI RUNTIME…</div></div>
+
+<!-- ===== HUD ===== -->
+<div class="hud panel" id="runtime">
+  <h1>AI RUNTIME</h1>
+  <div class="sub">DIGITAL TWIN · IMMUNE LAYER v1</div>
+  <div class="statusPill" id="statusPill" style="color:var(--emerald)"><span class="dot"></span><span id="statusText">HEALTHY</span></div>
+  <div class="nodes" id="nodeList"></div>
+</div>
+
+<div class="hud panel" id="risk">
+  <div class="lbl"><span>RISK SCORE</span><span class="val" id="riskVal">0%</span></div>
+  <div class="bar"><i id="riskBar"></i></div>
+  <div id="policy">
+    <div class="prow">
+      <span class="ptitle">POLICY CONTRACT</span>
+      <span class="pstate" id="policyState" style="color:var(--dim)">IDLE</span>
+    </div>
+    <div class="prule" id="policyRule"></div>
+  </div>
+</div>
+
+<div class="hud panel" id="log">
+  <h2>EVENT LOG</h2>
+  <div id="loglines"></div>
+</div>
+
+<div class="hud" id="phase"><p class="big" id="phaseBig"></p><div class="small" id="phaseSmall"></div></div>
+
+<div class="hud" id="ctl">
+  <button id="replayBtn" class="primary">▸ REPLAY</button>
+  <button id="skipBtn">SKIP ▸▸</button>
+</div>
+<div class="timeline"><i id="tlbar"></i></div>
+<div id="hint">DRAG TO ORBIT · SCROLL TO ZOOM</div>
+
+<script type="importmap">
+{ "imports": {
+  "three": "https://unpkg.com/three@0.160.0/build/three.module.js",
+  "three/addons/": "https://unpkg.com/three@0.160.0/examples/jsm/"
+}}
+</script>
+
+<script type="module">
+let THREE, OrbitControls, EffectComposer, RenderPass, UnrealBloomPass;
+try {
+  THREE = await import('three');
+  ({ OrbitControls } = await import('three/addons/controls/OrbitControls.js'));
+  ({ EffectComposer } = await import('three/addons/postprocessing/EffectComposer.js'));
+  ({ RenderPass } = await import('three/addons/postprocessing/RenderPass.js'));
+  ({ UnrealBloomPass } = await import('three/addons/postprocessing/UnrealBloomPass.js'));
+} catch (e) {
+  document.getElementById('boot').innerHTML =
+    '<div id="err"><b style="color:#f43f5e;letter-spacing:.1em">COULD NOT LOAD 3D ENGINE</b><br><br>'+
+    'This demo streams the Three.js engine from a CDN, so it needs an <b>internet connection</b> the first time it runs.<br><br>'+
+    'Check your connection and reload, or run it from a local web server '+
+    '(<code>python -m http.server</code>) if your browser blocks module loading from <code>file://</code>.<br><br>'+
+    '<span style="color:#455f83">'+ (e && e.message ? e.message : e) +'</span></div>';
+  throw e;
+}
+
+/* ============================================================= *
+ *  SCENE SETUP
+ * ============================================================= */
+const TAU = Math.PI * 2;
+const app = document.getElementById('app');
+const scene = new THREE.Scene();
+scene.background = new THREE.Color(0x0d1930);
+scene.fog = new THREE.FogExp2(0x0d1930, 0.03);
+
+const camera = new THREE.PerspectiveCamera(52, innerWidth/innerHeight, 0.1, 200);
+camera.position.set(0, 6.5, 15);
+
+const renderer = new THREE.WebGLRenderer({ antialias:true, powerPreference:'high-performance' });
+renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
+renderer.setSize(innerWidth, innerHeight);
+renderer.toneMapping = THREE.ACESFilmicToneMapping;
+renderer.toneMappingExposure = 0.92;
+renderer.outputColorSpace = THREE.SRGBColorSpace;
+app.appendChild(renderer.domElement);
+
+const controls = new OrbitControls(camera, renderer.domElement);
+controls.enableDamping = true; controls.dampingFactor = 0.06;
+controls.autoRotate = true; controls.autoRotateSpeed = 0.35;
+controls.minDistance = 8; controls.maxDistance = 34;
+controls.maxPolarAngle = Math.PI*0.85;
+controls.target.set(0, 0.3, 0);
+
+// post-processing bloom
+const composer = new EffectComposer(renderer);
+composer.addPass(new RenderPass(scene, camera));
+const bloom = new UnrealBloomPass(new THREE.Vector2(innerWidth,innerHeight), 0.42, 0.4, 0.25);
+composer.addPass(bloom);
+
+// lights (mostly emissive + bloom, but a little fill)
+scene.add(new THREE.AmbientLight(0x3a5a86, 1.4));
+const key = new THREE.PointLight(0x6fb3ff, 40, 60); key.position.set(6,10,8); scene.add(key);
+
+/* ---------- palette ---------- */
+const C = {
+  cyan:  new THREE.Color(0x38bdf8),
+  emerald:new THREE.Color(0x34d399),
+  red:   new THREE.Color(0xf43f5e),
+  amber: new THREE.Color(0xfbbf24),
+  dim:   new THREE.Color(0x24507f),
+};
+
+/* ---------- helpers ---------- */
+function glowSprite(color, size){
+  const s=128, cv=document.createElement('canvas'); cv.width=cv.height=s;
+  const g=cv.getContext('2d');
+  const grd=g.createRadialGradient(s/2,s/2,0,s/2,s/2,s/2);
+  grd.addColorStop(0,'rgba(255,255,255,1)');
+  grd.addColorStop(0.25,'rgba(255,255,255,.7)');
+  grd.addColorStop(1,'rgba(255,255,255,0)');
+  g.fillStyle=grd; g.fillRect(0,0,s,s);
+  const tex=new THREE.CanvasTexture(cv);
+  const m=new THREE.Sprite(new THREE.SpriteMaterial({map:tex,color,transparent:true,
+    blending:THREE.AdditiveBlending,depthWrite:false}));
+  m.scale.setScalar(size); return m;
+}
+function textSprite(text, color='#bcd6ff'){
+  const pad=24, f=42; const cv=document.createElement('canvas');
+  const g=cv.getContext('2d'); g.font=`600 ${f}px "SF Mono",monospace`;
+  const w=g.measureText(text).width;
+  cv.width=w+pad*2; cv.height=f+pad;
+  g.font=`600 ${f}px "SF Mono",monospace`; g.textBaseline='middle';
+  g.fillStyle=color; g.fillText(text,pad,cv.height/2+2);
+  const tex=new THREE.CanvasTexture(cv); tex.anisotropy=4;
+  const sp=new THREE.Sprite(new THREE.SpriteMaterial({map:tex,transparent:true,depthWrite:false,depthTest:false}));
+  sp.scale.set(cv.width/cv.height*0.62,0.62,1);
+  sp.renderOrder=999; return sp;
+}
+
+/* ---------- starfield ---------- */
+(function stars(){
+  const n=1400, pos=new Float32Array(n*3);
+  for(let i=0;i<n;i++){const r=40+Math.random()*70,t=Math.random()*TAU,p=Math.acos(2*Math.random()-1);
+    pos[i*3]=r*Math.sin(p)*Math.cos(t);pos[i*3+1]=r*Math.cos(p)*0.6;pos[i*3+2]=r*Math.sin(p)*Math.sin(t);}
+  const g=new THREE.BufferGeometry(); g.setAttribute('position',new THREE.BufferAttribute(pos,3));
+  scene.add(new THREE.Points(g,new THREE.PointsMaterial({color:0x8fb6ff,size:0.14,transparent:true,opacity:0.7,depthWrite:false})));
+})();
+
+/* ---------- holographic floor grid ---------- */
+(function grid(){
+  const grid=new THREE.GridHelper(46,46,0x1c69a8,0x123252);
+  grid.material.transparent=true; grid.material.opacity=0.32; grid.position.y=-4.2;
+  scene.add(grid);
+  const disc=new THREE.Mesh(new THREE.CircleGeometry(12,64),
+    new THREE.MeshBasicMaterial({color:0x0a1f3a,transparent:true,opacity:0.35}));
+  disc.rotation.x=-Math.PI/2; disc.position.y=-4.18; scene.add(disc);
+})();
+
+/* ============================================================= *
+ *  NODES  (Runtime core + agents)
+ * ============================================================= */
+const R = 4.6;
+const agentDefs = [
+  { name:'Planner' }, { name:'Research' }, { name:'Coding' }, { name:'Memory' }
+];
+const nodes = [];   // {name,mesh,glow,pos,base,infected,group}
+const nodeGroup = new THREE.Group(); scene.add(nodeGroup);
+
+function makeNode(name, pos, radius, color, big=false){
+  const group=new THREE.Group(); group.position.copy(pos);
+  const mat=new THREE.MeshStandardMaterial({color:0x0a1a30,emissive:color.clone(),
+    emissiveIntensity:1.1,metalness:0.4,roughness:0.35});
+  const mesh=new THREE.Mesh(new THREE.IcosahedronGeometry(radius, big?2:1), mat);
+  group.add(mesh);
+  const wire=new THREE.Mesh(new THREE.IcosahedronGeometry(radius*1.14, big?2:1),
+    new THREE.MeshBasicMaterial({color:color.clone(),wireframe:true,transparent:true,opacity:0.35}));
+  group.add(wire);
+  const glow=glowSprite(color.clone(), radius*3.2); group.add(glow);
+  const label=textSprite(name.toUpperCase()); label.position.set(0, radius+0.85, 0); group.add(label);
+  nodeGroup.add(group);
+  return { name, group, mesh, wire, glow, label, pos:pos.clone(),
+           color:color.clone(), base:color.clone(), radius, infected:false, pulse:0 };
+}
+
+// core
+const core = makeNode('Runtime Core', new THREE.Vector3(0,0,0), 1.05, C.cyan, true);
+core.isCore = true;
+// agents around ring
+agentDefs.forEach((d,i)=>{
+  const a=(i/agentDefs.length)*TAU - Math.PI/2;
+  const pos=new THREE.Vector3(Math.cos(a)*R, Math.sin(i*1.7)*0.5, Math.sin(a)*R);
+  nodes.push(makeNode(d.name, pos, 0.72, C.cyan));
+});
+const allNodes=[core, ...nodes];
+
+/* ---------- edges ---------- */
+const edges=[]; // {a,b,line}
+function addEdge(a,b){
+  const g=new THREE.BufferGeometry().setFromPoints([a.pos,b.pos]);
+  const line=new THREE.Line(g,new THREE.LineBasicMaterial({color:0x2f6fb0,transparent:true,opacity:0.45}));
+  scene.add(line); edges.push({a,b,line});
+}
+nodes.forEach(n=>addEdge(core,n));
+for(let i=0;i<nodes.length;i++) addEdge(nodes[i], nodes[(i+1)%nodes.length]);
+
+/* ============================================================= *
+ *  PULSES (data / threat) traveling along edges
+ * ============================================================= */
+const pulses=[]; const pulseGroup=new THREE.Group(); scene.add(pulseGroup);
+function spawnPulse(edge, mode){
+  const color = mode==='threat'? C.red : C.cyan;
+  const s=glowSprite(color.clone(), 0.55); pulseGroup.add(s);
+  const dir = Math.random()<0.5;
+  pulses.push({ edge, mode, t:0, speed:0.55+Math.random()*0.5, sprite:s,
+                from: dir?edge.a:edge.b, to: dir?edge.b:edge.a });
+}
+let dataTimer=0, threatTimer=0;
+
+/* ============================================================= *
+ *  THREAT (malicious prompt)
+ * ============================================================= */
+let threat=null;               // incoming malicious object
+const threatGroup=new THREE.Group(); scene.add(threatGroup);
+function launchThreat(target){
+  const g=new THREE.Group();
+  const mesh=new THREE.Mesh(new THREE.OctahedronGeometry(0.55,0),
+    new THREE.MeshStandardMaterial({color:0x2a0710,emissive:C.red.clone(),emissiveIntensity:1.5,
+      metalness:0.5,roughness:0.3}));
+  g.add(mesh);
+  g.add(glowSprite(C.red.clone(),3.2));
+  const spikes=new THREE.Mesh(new THREE.IcosahedronGeometry(0.85,0),
+    new THREE.MeshBasicMaterial({color:C.red.clone(),wireframe:true,transparent:true,opacity:0.6}));
+  g.add(spikes);
+  const label=textSprite('MALICIOUS PROMPT','#ffb4c0'); label.position.y=1.35; g.add(label);
+  g.position.set(16, 5, -11);
+  threatGroup.add(g);
+  threat={ group:g, mesh, spikes, target, t:0, arrived:false, from:g.position.clone() };
+}
+
+/* ============================================================= *
+ *  SENSORS  (perimeter threat sensors)
+ * ============================================================= */
+const sensors=[];
+(function makeSensors(){
+  const ring=new THREE.Group(); scene.add(ring);
+  const N=16, SR=8.2;
+  for(let i=0;i<N;i++){
+    const a=(i/N)*TAU; const pos=new THREE.Vector3(Math.cos(a)*SR,-0.2,Math.sin(a)*SR);
+    const m=new THREE.Mesh(new THREE.TetrahedronGeometry(0.22),
+      new THREE.MeshBasicMaterial({color:0x264b73}));
+    m.position.copy(pos); m.lookAt(0,0,0); ring.add(m);
+    sensors.push({mesh:m, phase:Math.random()*TAU, active:0});
+  }
+})();
+
+/* ============================================================= *
+ *  POLICY CONTRACT  (glowing hexagonal smart-contract core)
+ * ============================================================= */
+const policy=(function(){
+  const g=new THREE.Group(); g.position.set(0,-3.4,0); scene.add(g);
+  const hex=new THREE.Mesh(new THREE.CylinderGeometry(1.5,1.5,0.4,6),
+    new THREE.MeshStandardMaterial({color:0x1a1405,emissive:C.amber.clone(),
+      emissiveIntensity:0.15,metalness:0.6,roughness:0.4}));
+  g.add(hex);
+  const ring=new THREE.Mesh(new THREE.TorusGeometry(2.0,0.05,8,6),
+    new THREE.MeshBasicMaterial({color:C.amber.clone(),transparent:true,opacity:0.5}));
+  ring.rotation.x=Math.PI/2; g.add(ring);
+  const glow=glowSprite(C.amber.clone(),4); glow.material.opacity=0.0; g.add(glow);
+  const label=textSprite('POLICY CONTRACT','#f2d68a'); label.position.y=1.1; g.add(label);
+  // beam from policy up to core when evaluating
+  const beamMat=new THREE.MeshBasicMaterial({color:C.amber.clone(),transparent:true,opacity:0,
+    blending:THREE.AdditiveBlending,depthWrite:false});
+  const beam=new THREE.Mesh(new THREE.CylinderGeometry(0.06,0.18,3.4,8),beamMat);
+  beam.position.y=1.7; g.add(beam);
+  return { group:g, hex, ring, glow, beam, label, intensity:0 };
+})();
+
+/* ============================================================= *
+ *  DEFENSE AGENT (materializes)
+ * ============================================================= */
+let defense=null;
+function spawnDefense(){
+  const pos=new THREE.Vector3(0, 3.0, 0);
+  const d=makeNode('Defense Agent', pos, 0.85, C.emerald, true);
+  d.group.scale.setScalar(0.001);
+  d.group.position.y = 9;              // drop in from above
+  // shield ring
+  const shield=new THREE.Mesh(new THREE.TorusGeometry(1.4,0.06,10,32),
+    new THREE.MeshBasicMaterial({color:C.emerald.clone(),transparent:true,opacity:0.8}));
+  shield.rotation.x=Math.PI/2; d.group.add(shield); d.shield=shield;
+  // connect defense to core + all agents
+  allNodes.forEach(n=> addEdge(d, n));
+  defense={ node:d, t:0, waves:[], targetY:pos.y, cured:false };
+}
+function scanWave(){
+  const geo=new THREE.TorusGeometry(0.5,0.05,8,48);
+  const m=new THREE.Mesh(geo,new THREE.MeshBasicMaterial({color:C.emerald.clone(),
+    transparent:true,opacity:0.9,blending:THREE.AdditiveBlending,depthWrite:false}));
+  m.rotation.x=Math.PI/2; m.position.copy(defense.node.group.position);
+  scene.add(m); defense.waves.push({mesh:m,r:0.5});
+}
+
+/* ============================================================= *
+ *  PARTICLE BURST
+ * ============================================================= */
+const bursts=[];
+function burst(pos,color,count=60,spread=0.16){
+  const g=new THREE.BufferGeometry(); const p=new Float32Array(count*3); const vel=[];
+  for(let i=0;i<count;i++){p[i*3]=pos.x;p[i*3+1]=pos.y;p[i*3+2]=pos.z;
+    const t=Math.random()*TAU,ph=Math.acos(2*Math.random()-1),s=spread*(0.4+Math.random());
+    vel.push(new THREE.Vector3(Math.sin(ph)*Math.cos(t)*s,Math.sin(ph)*Math.sin(t)*s+0.03,Math.cos(ph)*s));}
+  g.setAttribute('position',new THREE.BufferAttribute(p,3));
+  const pts=new THREE.Points(g,new THREE.PointsMaterial({color,size:0.22,transparent:true,
+    opacity:1,blending:THREE.AdditiveBlending,depthWrite:false}));
+  scene.add(pts); bursts.push({pts,vel,life:1});
+}
+
+/* ============================================================= *
+ *  HUD CONTROLLER
+ * ============================================================= */
+const HUD={
+  status:document.getElementById('statusText'),
+  pill:document.getElementById('statusPill'),
+  riskVal:document.getElementById('riskVal'),
+  riskBar:document.getElementById('riskBar'),
+  policyState:document.getElementById('policyState'),
+  policyRule:document.getElementById('policyRule'),
+  logbox:document.getElementById('loglines'),
+  phase:document.getElementById('phase'),
+  phaseBig:document.getElementById('phaseBig'),
+  phaseSmall:document.getElementById('phaseSmall'),
+  tlbar:document.getElementById('tlbar'),
+  nodeList:document.getElementById('nodeList'),
+};
+const COL={emerald:'var(--emerald)',red:'var(--red)',amber:'var(--amber)',cyan:'var(--cyan)',dim:'var(--dim)'};
+function setStatus(text,color){ HUD.status.textContent=text; HUD.pill.style.color=color; }
+function setPolicy(state,color,rule){ HUD.policyState.textContent=state; HUD.policyState.style.color=color;
+  if(rule!==undefined) HUD.policyRule.textContent=rule; }
+let logStart=performance.now();
+function log(msg,cls=''){
+  const el=document.createElement('div'); el.className='lg '+cls;
+  const t=((performance.now()-logStart)/1000).toFixed(1);
+  el.innerHTML=`<span class="t">${t.padStart(4,'0')}s</span>${msg}`;
+  HUD.logbox.appendChild(el);
+  while(HUD.logbox.children.length>9) HUD.logbox.removeChild(HUD.logbox.firstChild);
+}
+function banner(big,small,color){
+  HUD.phaseBig.textContent=big; HUD.phaseBig.style.color=color;
+  HUD.phaseSmall.textContent=small; HUD.phase.style.opacity=1;
+  clearTimeout(banner._t); banner._t=setTimeout(()=>HUD.phase.style.opacity=0,2600);
+}
+// node status rows
+const nodeRows=[];
+allNodes.concat().forEach(()=>{}); // noop
+[core,...nodes].forEach(n=>{
+  const row=document.createElement('div'); row.className='nrow';
+  row.innerHTML=`<span class="swatch"></span><span class="nname">${n.name}</span><span class="nstat">ONLINE</span>`;
+  HUD.nodeList.appendChild(row);
+  nodeRows.push({node:n, sw:row.querySelector('.swatch'), st:row.querySelector('.nstat')});
+});
+function setNodeRow(node,color,text){
+  const r=nodeRows.find(r=>r.node===node); if(!r) return;
+  r.sw.style.background=color; r.sw.style.boxShadow=`0 0 8px ${color}`; r.st.textContent=text;
+}
+// init swatches cyan
+nodeRows.forEach(r=>setNodeRow(r.node,'#38bdf8','ONLINE'));
+
+/* ============================================================= *
+ *  STATE + TIMELINE
+ * ============================================================= */
+const state={ risk:0, riskTarget:0, threatActive:false, infectedNode:null,
+              policyOn:false, defenseActive:false, sensorsOn:false, phaseEnd:16 };
+
+function resetSim(){
+  // clear threat
+  if(threat){ threatGroup.remove(threat.group); threat=null; }
+  threatGroup.clear();
+  // clear defense
+  if(defense){
+    nodeGroup.remove(defense.node.group);
+    defense.waves.forEach(w=>scene.remove(w.mesh));
+    // remove defense edges
+    for(let i=edges.length-1;i>=0;i--){ if(edges[i].a===defense.node||edges[i].b===defense.node){
+      scene.remove(edges[i].line); edges.splice(i,1);} }
+    defense=null;
+  }
+  // clear pulses
+  pulses.forEach(p=>pulseGroup.remove(p.sprite)); pulses.length=0;
+  // reset nodes
+  allNodes.forEach(n=>{ n.infected=false; n.color.copy(n.base);
+    n.mesh.material.emissive.copy(n.base); n.mesh.material.emissiveIntensity=1.1;
+    n.wire.material.color.copy(n.base); n.glow.material.color.copy(n.base); });
+  nodeRows.forEach(r=>setNodeRow(r.node,'#38bdf8','ONLINE'));
+  // reset hud
+  state.risk=state.riskTarget=0; state.threatActive=false; state.infectedNode=null;
+  state.policyOn=false; state.defenseActive=false; state.sensorsOn=false;
+  setStatus('HEALTHY',COL.emerald);
+  setPolicy('IDLE',COL.dim,'');
+  HUD.logbox.innerHTML='';
+  logStart=performance.now();
+  log('runtime online · <span class="k">4 agents active</span>','good');
+  log('immune layer armed · <span class="k">sensors nominal</span>');
+  // timeline pointer
+  timeIdx=0; simClock.start(); simElapsed=0; document.getElementById('hint').style.opacity=1;
+}
+
+// scripted events (t in seconds)
+const timeline=[
+ { t:0.2, fn:()=>{ banner('SYSTEM HEALTHY','ALL AGENTS NOMINAL',COL.emerald); } },
+ { t:3.0, fn:()=>{
+     const target=nodes[1]; // Research
+     launchThreat(target);
+     banner('INTRUSION','MALICIOUS PROMPT INBOUND',COL.red);
+     log('external input received on <span class="k">Research</span>','warn');
+   }},
+ { t:5.0, fn:()=>{
+     const target=nodes[1];
+     target.infected=true; state.infectedNode=target; state.threatActive=true;
+     state.sensorsOn=true;
+     setNodeRow(target,'#f43f5e','COMPROMISED');
+     setStatus('THREAT DETECTED',COL.red);
+     log('anomaly detected · <span class="k">prompt-injection signature</span>','bad');
+     log('threat sensors <span class="k">ONLINE</span>','warn');
+     burst(target.pos.clone(), C.red, 50, 0.14);
+     bloom.strength=0.6;
+   }},
+ { t:6.2, fn:()=>{
+     state.riskTarget=0.74;
+     banner('RISK ESCALATING','CONTAINMENT REQUIRED',COL.amber);
+     log('risk score climbing → <span class="k">74%</span>','bad');
+     log('lateral spread to <span class="k">Coding, Memory</span>','warn');
+   }},
+ { t:7.6, fn:()=>{
+     state.policyOn=true;
+     setPolicy('EVALUATING',COL.amber,'rule: no-untrusted-tool-exec');
+     banner('POLICY CONTRACT','SMART-CONTRACT EVALUATING',COL.amber);
+     log('policy contract <span class="k">EVALUATING</span>','warn');
+     log('matched clause · <span class="k">prompt-injection §4.2</span>');
+   }},
+ { t:9.0, fn:()=>{
+     setPolicy('ENFORCED',COL.emerald,'verdict: QUARANTINE + PATCH');
+     log('verdict <span class="k">ENFORCED</span> · spawn countermeasure','good');
+     spawnDefense();
+     state.defenseActive=true;
+     banner('DEFENSE AGENT','MATERIALIZING',COL.emerald);
+     log('defense agent <span class="k">SPAWNING…</span>','good');
+   }},
+ { t:11.2, fn:()=>{
+     scanWave(); scanWave();
+     log('neutralization sweep initiated','good');
+   }},
+ { t:12.0, fn:()=>{
+     // cure
+     const t=state.infectedNode;
+     if(t){ t.infected=false; setNodeRow(t,'#34d399','RESTORED'); burst(t.pos.clone(),C.emerald,60,0.18); }
+     if(threat){ burst(threat.group.position.clone(),C.red,70,0.22);
+        threatGroup.remove(threat.group); threat=null; }
+     state.threatActive=false; state.riskTarget=0.06;
+     setStatus('SECURED',COL.emerald);
+     setPolicy('ENFORCED',COL.emerald,'threat quarantined · patch applied');
+     banner('THREAT NEUTRALIZED','SYSTEM SECURED',COL.emerald);
+     log('threat quarantined · <span class="k">integrity restored</span>','good');
+     bloom.strength=0.42;
+   }},
+ { t:14.0, fn:()=>{
+     state.sensorsOn=false;
+     log('immune layer stood down · <span class="k">defense agent retained</span>','good');
+     banner('RESILIENT','IMMUNE LAYER UPGRADED',COL.emerald);
+     document.getElementById('hint').style.opacity=0.35;
+   }},
+];
+let timeIdx=0;
+const simClock=new THREE.Clock(false);
+let simElapsed=0;
+const SIM_LEN=16;
+
+/* ============================================================= *
+ *  MAIN LOOP
+ * ============================================================= */
+const clock=new THREE.Clock();
+function animate(){
+  requestAnimationFrame(animate);
+  const dt=Math.min(clock.getDelta(),0.05);
+  const time=clock.elapsedTime;
+
+  // --- timeline ---
+  if(simClock.running){
+    simElapsed=simClock.getElapsedTime();
+    while(timeIdx<timeline.length && simElapsed>=timeline[timeIdx].t){ timeline[timeIdx].fn(); timeIdx++; }
+    HUD.tlbar.style.width=Math.min(100,(simElapsed/SIM_LEN)*100)+'%';
+    if(simElapsed>SIM_LEN) simClock.stop();
+  }
+
+  // --- risk lerp + hud ---
+  state.risk += (state.riskTarget-state.risk)*Math.min(1,dt*3);
+  const rp=Math.round(state.risk*100);
+  HUD.riskVal.textContent=rp+'%';
+  HUD.riskBar.style.width=rp+'%';
+  HUD.riskVal.style.color = rp>55?'#f43f5e' : rp>25?'#fbbf24' : '#e6f1ff';
+
+  // --- node animation ---
+  allNodes.forEach((n,i)=>{
+    n.group.rotation.y += dt*0.4;
+    n.mesh.rotation.x += dt*0.25;
+    const target = n.infected? C.red : (n===defense?.node? C.emerald : n.base);
+    n.color.lerp(target, dt*4);
+    n.mesh.material.emissive.copy(n.color);
+    n.wire.material.color.copy(n.color);
+    n.glow.material.color.copy(n.color);
+    const pulse = 1 + Math.sin(time*2.2+i)*0.12 + (n.infected?Math.sin(time*14)*0.35:0);
+    n.mesh.material.emissiveIntensity = (n.infected?1.0:0.5)*pulse;
+    n.glow.material.opacity = n.infected?0.26:0.13;
+  });
+
+  // --- edges color follow infection ---
+  edges.forEach(e=>{
+    const inf=e.a.infected||e.b.infected;
+    const c=inf?0xf43f5e:(e.a===defense?.node||e.b===defense?.node?0x34d399:0x2f6fb0);
+    e.line.material.color.set(c);
+    e.line.material.opacity = inf?0.8:0.4;
+    // keep defense edges positioned
+    if(defense && (e.a===defense.node||e.b===defense.node)){
+      e.line.geometry.setFromPoints([
+        e.a===defense.node?defense.node.group.position:e.a.pos,
+        e.b===defense.node?defense.node.group.position:e.b.pos]);
+    }
+  });
+
+  // --- pulse spawning ---
+  dataTimer-=dt;
+  if(dataTimer<=0){ dataTimer=0.28+Math.random()*0.3;
+    spawnPulse(edges[Math.floor(Math.random()*Math.min(edges.length,8))],'data'); }
+  if(state.threatActive){ threatTimer-=dt;
+    if(threatTimer<=0){ threatTimer=0.16;
+      const inf=edges.filter(e=>e.a.infected||e.b.infected);
+      if(inf.length) spawnPulse(inf[Math.floor(Math.random()*inf.length)],'threat'); } }
+
+  // --- pulse motion ---
+  for(let i=pulses.length-1;i>=0;i--){
+    const p=pulses[i]; p.t+=dt*p.speed;
+    const from=(p.from===defense?.node)?defense.node.group.position:p.from.pos;
+    const to=(p.to===defense?.node)?defense.node.group.position:p.to.pos;
+    if(p.t>=1){ pulseGroup.remove(p.sprite); pulses.splice(i,1); continue; }
+    p.sprite.position.lerpVectors(from,to,p.t);
+    p.sprite.material.opacity=Math.sin(p.t*Math.PI);
+  }
+
+  // --- threat inbound motion ---
+  if(threat){
+    threat.spikes.rotation.x+=dt*2; threat.spikes.rotation.y+=dt*1.5;
+    threat.mesh.rotation.y-=dt*3;
+    if(!threat.arrived){
+      threat.t=Math.min(1,threat.t+dt*0.55);
+      const dest=threat.target.pos.clone().add(new THREE.Vector3(0,1.4,0));
+      threat.group.position.lerpVectors(threat.from,dest,threat.t*threat.t);
+      if(threat.t>=1) threat.arrived=true;
+    } else {
+      threat.group.position.y=threat.target.pos.y+1.4+Math.sin(time*3)*0.15;
+    }
+  }
+
+  // --- sensors ---
+  sensors.forEach((s,i)=>{
+    s.active += ((state.sensorsOn?1:0)-s.active)*dt*4;
+    s.mesh.rotation.y+=dt*(0.5+s.active*3);
+    const f=state.sensorsOn?(0.5+0.5*Math.sin(time*6+s.phase)):0.15;
+    s.mesh.material.color.setRGB(
+      0.15+s.active*f*0.9, 0.29-s.active*0.2, 0.45-s.active*0.25);
+    s.mesh.scale.setScalar(1+s.active*f*0.6);
+  });
+
+  // --- policy contract ---
+  policy.intensity += ((state.policyOn?1:0)-policy.intensity)*dt*3;
+  policy.group.rotation.y += dt*(0.3+policy.intensity*1.6);
+  policy.ring.rotation.z += dt*(0.5+policy.intensity*2);
+  policy.hex.material.emissiveIntensity = 0.15 + policy.intensity*(2.2+Math.sin(time*8)*0.6);
+  policy.ring.material.opacity = 0.4+policy.intensity*0.5;
+  policy.glow.material.opacity = policy.intensity*0.7;
+  policy.beam.material.opacity = policy.intensity*(0.35+Math.sin(time*10)*0.15);
+  policy.ring.scale.setScalar(1+policy.intensity*0.15*Math.sin(time*4));
+
+  // --- defense agent ---
+  if(defense){
+    const d=defense.node;
+    defense.t=Math.min(1,defense.t+dt*0.9);
+    const e=1-Math.pow(1-defense.t,3);           // easeOutCubic
+    d.group.scale.setScalar(0.001+e*1);
+    d.group.position.y = 9 + (defense.targetY-9)*e;
+    d.group.rotation.y += dt*1.2;
+    if(d.shield){ d.shield.rotation.z+=dt*2; d.shield.material.opacity=0.4+Math.sin(time*5)*0.3; }
+    // waves
+    for(let i=defense.waves.length-1;i>=0;i--){
+      const w=defense.waves[i]; w.r+=dt*7; w.mesh.scale.setScalar(w.r);
+      w.mesh.position.copy(d.group.position);
+      w.mesh.material.opacity=Math.max(0,0.9-w.r*0.09);
+      if(w.mesh.material.opacity<=0.02){ scene.remove(w.mesh); defense.waves.splice(i,1); }
+    }
+  }
+
+  // --- bursts ---
+  for(let i=bursts.length-1;i>=0;i--){
+    const b=bursts[i]; b.life-=dt*0.9;
+    const pos=b.pts.geometry.attributes.position;
+    for(let j=0;j<b.vel.length;j++){
+      pos.array[j*3]+=b.vel[j].x; pos.array[j*3+1]+=b.vel[j].y; pos.array[j*3+2]+=b.vel[j].z;
+      b.vel[j].multiplyScalar(0.96);
+    }
+    pos.needsUpdate=true; b.pts.material.opacity=Math.max(0,b.life);
+    if(b.life<=0){ scene.remove(b.pts); bursts.splice(i,1); }
+  }
+
+  controls.autoRotateSpeed = 0.35 + state.risk*0.9;
+  controls.update();
+  composer.render();
+}
+
+/* ============================================================= *
+ *  CONTROLS + RESIZE + BOOT
+ * ============================================================= */
+document.getElementById('replayBtn').onclick=()=>{ bloom.strength=0.42; resetSim(); };
+document.getElementById('skipBtn').onclick=()=>{
+  // fast-forward: fire remaining events instantly
+  while(timeIdx<timeline.length){ timeline[timeIdx].fn(); timeIdx++; }
+  state.risk=state.riskTarget; simClock.stop(); simElapsed=SIM_LEN;
+  HUD.tlbar.style.width='100%';
+};
+addEventListener('resize',()=>{
+  camera.aspect=innerWidth/innerHeight; camera.updateProjectionMatrix();
+  renderer.setSize(innerWidth,innerHeight); composer.setSize(innerWidth,innerHeight);
+});
+
+// go
+const boot=document.getElementById('boot');
+boot.style.opacity=0; setTimeout(()=>boot.remove(),700);
+resetSim();
+animate();
+</script>
+</body>
+</html>

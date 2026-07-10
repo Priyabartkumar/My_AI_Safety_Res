@@ -1,0 +1,794 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+</head>
+<body>
+<title>FISSION — Autonomous AI Immune System</title>
+<style>
+  :root{
+    --bg:#05070f; --ink:#dceafe; --dim:#6f87a8; --faint:#3d5473;
+    --cyan:#4fc3ff; --cyan2:#2a86d9; --red:#ff4d6d; --gold:#f5c451; --green:#46e6a0;
+    --panel:rgba(7,13,26,.72); --line:rgba(95,150,215,.22);
+    --mono:"Cascadia Mono","SF Mono",ui-monospace,Menlo,Consolas,monospace;
+  }
+  *{box-sizing:border-box}
+  html,body{margin:0;height:100%;overflow:hidden;background:var(--bg);color:var(--ink);
+    font-family:var(--mono);-webkit-font-smoothing:antialiased}
+  canvas#c3d{position:fixed;inset:0;display:block;cursor:grab}
+  canvas#c3d.dragging{cursor:grabbing}
+  #vignette{position:fixed;inset:0;pointer-events:none;z-index:2;
+    background:radial-gradient(ellipse at 50% 42%,transparent 55%,rgba(0,0,6,.55) 100%)}
+
+  .panel{background:var(--panel);border:1px solid var(--line);border-radius:10px;
+    backdrop-filter:blur(10px);-webkit-backdrop-filter:blur(10px);
+    box-shadow:0 14px 44px rgba(0,0,0,.55)}
+  .hud{position:fixed;z-index:10}
+
+  /* ---- top-left: mission rail ---- */
+  #rail{top:18px;left:18px;width:284px;padding:15px 17px}
+  #rail h1{margin:0;font-size:15px;letter-spacing:.42em;font-weight:700;color:var(--ink)}
+  #rail .tag{font-size:9px;letter-spacing:.24em;color:var(--faint);margin:3px 0 13px}
+  .pill{display:inline-flex;align-items:center;gap:8px;font-size:11px;font-weight:700;
+    letter-spacing:.16em;padding:5px 12px;border-radius:999px;border:1px solid currentColor;
+    color:var(--cyan);transition:color .5s}
+  .pill i{width:7px;height:7px;border-radius:50%;background:currentColor;
+    box-shadow:0 0 9px currentColor;animation:blink 1.6s infinite}
+  @keyframes blink{50%{opacity:.35}}
+  #riskWrap{margin-top:14px}
+  #riskWrap .lbl{display:flex;justify-content:space-between;align-items:baseline;
+    font-size:10px;letter-spacing:.22em;color:var(--dim)}
+  #riskVal{font-size:21px;font-weight:700;font-variant-numeric:tabular-nums;transition:color .3s}
+  .bar{margin-top:7px;height:8px;border-radius:5px;background:rgba(255,255,255,.06);overflow:hidden}
+  .bar>i{display:block;height:100%;width:4%;border-radius:5px;transition:width .3s ease;
+    background:linear-gradient(90deg,var(--green),var(--gold) 55%,var(--red))}
+  #phase{margin-top:13px;padding-top:11px;border-top:1px solid var(--line);
+    font-size:10px;letter-spacing:.14em;color:var(--dim);line-height:1.8}
+  #phase b{color:var(--ink);font-weight:600}
+  #legend{margin-top:12px;padding-top:11px;border-top:1px solid var(--line);
+    display:grid;grid-template-columns:1fr 1fr;gap:7px;font-size:9px;
+    letter-spacing:.14em;color:var(--dim)}
+  #legend span{display:flex;align-items:center;gap:7px}
+  #legend i{width:8px;height:8px;border-radius:50%;flex:none;box-shadow:0 0 7px currentColor}
+
+  /* ---- top-right: hologram context panel ---- */
+  #holo{top:18px;right:18px;width:322px;max-height:62vh;overflow-y:auto;padding:15px 17px;
+    opacity:0;transform:translateY(-8px);transition:opacity .5s,transform .5s}
+  #holo.on{opacity:1;transform:none}
+  #holo h2{margin:0 0 11px;font-size:10px;letter-spacing:.26em;font-weight:700;color:var(--gold)}
+  #holo h2.cyan{color:var(--cyan)} #holo h2.red{color:var(--red)} #holo h2.green{color:var(--green)}
+  .kv{display:flex;justify-content:space-between;gap:12px;font-size:11px;padding:4.5px 0;
+    border-bottom:1px dashed rgba(95,150,215,.14)}
+  .kv:last-child{border-bottom:none}
+  .kv .k{color:var(--dim);letter-spacing:.06em}
+  .kv .v{color:var(--ink);font-weight:600;text-align:right}
+  .v.red{color:var(--red)} .v.gold{color:var(--gold)} .v.green{color:var(--green)} .v.cyan{color:var(--cyan)}
+  .chk{display:flex;gap:9px;align-items:center;font-size:11px;padding:4px 0;opacity:0;
+    animation:chkIn .45s forwards}
+  .chk .box{width:13px;height:13px;border:1px solid var(--gold);border-radius:3px;flex:none;
+    display:grid;place-items:center;font-size:9px;color:var(--gold)}
+  .chk.g .box{border-color:var(--green);color:var(--green)}
+  @keyframes chkIn{from{opacity:0;transform:translateX(-6px)}to{opacity:1;transform:none}}
+  .stamp{margin-top:11px;padding:8px 10px;border:1px solid var(--gold);border-radius:6px;
+    font-size:10px;letter-spacing:.18em;color:var(--gold);text-align:center;opacity:0;animation:chkIn .5s forwards}
+  .stamp.green{border-color:var(--green);color:var(--green)}
+  .hashline{font-size:9.5px;color:var(--faint);word-break:break-all;margin-top:8px;line-height:1.5}
+
+  /* ---- agent roster ---- */
+  #roster{right:18px;bottom:92px;width:322px;padding:13px 17px;opacity:0;
+    transform:translateY(8px);transition:opacity .5s,transform .5s}
+  #roster.on{opacity:1;transform:none}
+  #roster h2{margin:0 0 9px;font-size:10px;letter-spacing:.26em;color:var(--green);font-weight:700}
+  .arow{display:flex;align-items:center;gap:9px;font-size:10.5px;padding:4px 0;transition:opacity .6s}
+  .arow.dead{opacity:.28;text-decoration:line-through}
+  .arow .adot{width:8px;height:8px;border-radius:2px;transform:rotate(45deg);flex:none;
+    box-shadow:0 0 8px currentColor;background:currentColor}
+  .arow .aname{flex:1;color:#c9defa;letter-spacing:.06em}
+  .arow .asig{color:var(--faint);font-size:9px}
+  .ttlbar{margin-top:9px;height:5px;border-radius:3px;background:rgba(255,255,255,.07);overflow:hidden}
+  .ttlbar>i{display:block;height:100%;background:var(--green);border-radius:3px;transition:width .4s linear}
+  #ttlTxt{margin-top:5px;font-size:9px;letter-spacing:.2em;color:var(--dim);text-align:right}
+
+  /* ---- event log ---- */
+  #log{bottom:92px;left:18px;width:378px;max-width:44vw;padding:12px 15px;max-height:220px;overflow:hidden}
+  #log h2{margin:0 0 8px;font-size:10px;letter-spacing:.26em;color:var(--dim);font-weight:700}
+  #log .l{font-size:10.5px;line-height:1.75;color:#9db8dc;white-space:nowrap;overflow:hidden;
+    text-overflow:ellipsis;opacity:0;animation:chkIn .35s forwards}
+  #log .l .t{color:var(--faint);margin-right:7px}
+  #log .l.red{color:#ff8ba0} #log .l.gold{color:#ffd98a} #log .l.green{color:#7cf0c0} #log .l.cyan{color:#8ed6ff}
+
+  /* ---- bottom: scene deck ---- */
+  #deck{left:50%;bottom:16px;transform:translateX(-50%);display:flex;flex-direction:column;
+    align-items:center;gap:8px;width:min(880px,94vw)}
+  #sceneTitle{text-align:center}
+  #sceneTitle .num{font-size:9px;letter-spacing:.4em;color:var(--faint)}
+  #sceneTitle .nm{font-size:15px;font-weight:700;letter-spacing:.34em;margin-top:2px;transition:color .5s}
+  #sceneTitle .ds{font-size:10px;color:var(--dim);letter-spacing:.08em;margin-top:3px}
+  #chips{display:flex;gap:5px;width:100%}
+  .chip{flex:1;height:22px;border:1px solid var(--line);border-radius:5px;background:rgba(8,14,28,.6);
+    position:relative;cursor:pointer;overflow:hidden;padding:0;outline-offset:2px}
+  .chip:focus-visible{outline:1px solid var(--cyan)}
+  .chip>i{position:absolute;inset:0;width:0%;background:rgba(79,195,255,.28)}
+  .chip>b{position:absolute;inset:0;display:grid;place-items:center;font-size:8.5px;
+    letter-spacing:.08em;color:var(--dim);font-weight:600;font-family:var(--mono)}
+  .chip.done>i{width:100%;background:rgba(79,195,255,.14)}
+  .chip.act{border-color:var(--cyan)}
+  .chip.act>b{color:var(--cyan)}
+  #ctrls{display:flex;gap:7px;align-items:center}
+  #ctrls button{font-family:var(--mono);font-size:10px;letter-spacing:.16em;color:var(--ink);
+    background:rgba(10,18,36,.7);border:1px solid var(--line);border-radius:6px;
+    padding:6px 15px;cursor:pointer}
+  #ctrls button:hover{border-color:var(--cyan);color:var(--cyan)}
+  #ctrls button:focus-visible{outline:1px solid var(--cyan);outline-offset:2px}
+
+  /* ---- final banner ---- */
+  #finale{position:fixed;left:50%;top:44%;transform:translate(-50%,-50%) scale(.96);z-index:11;
+    width:min(430px,88vw);padding:26px 30px;text-align:center;opacity:0;pointer-events:none;
+    transition:opacity .9s,transform .9s;border-color:rgba(70,230,160,.4)}
+  #finale.on{opacity:1;transform:translate(-50%,-50%)}
+  #finale h2{margin:0 0 4px;font-size:14px;letter-spacing:.34em;color:var(--green)}
+  #finale .sub{font-size:9px;letter-spacing:.24em;color:var(--faint);margin-bottom:16px}
+  #finale .fl{display:flex;justify-content:space-between;font-size:11px;padding:5px 0;
+    border-bottom:1px dashed rgba(95,150,215,.14)}
+  #finale .fl span{color:var(--dim)} #finale .fl b{color:var(--green);font-weight:600}
+
+  /* ---- intro ---- */
+  #intro{position:fixed;inset:0;z-index:30;display:grid;place-items:center;
+    background:radial-gradient(ellipse at 50% 45%,#0a1526 0%,#05070f 70%);transition:opacity .8s}
+  #intro.off{opacity:0;pointer-events:none}
+  #intro .inner{text-align:center;max-width:560px;padding:0 24px}
+  #intro h1{font-size:clamp(34px,7vw,58px);letter-spacing:.5em;margin:0 0 6px;font-weight:700;
+    color:var(--cyan);text-shadow:0 0 34px rgba(79,195,255,.55);padding-left:.5em}
+  #intro .sub{font-size:11px;letter-spacing:.3em;color:var(--dim);line-height:2}
+  #intro .desc{font-size:11px;color:#8aa4c8;line-height:1.9;margin:20px 0 28px;letter-spacing:.04em}
+  #startBtn{font-family:var(--mono);font-size:12px;letter-spacing:.3em;color:#05070f;font-weight:700;
+    background:var(--cyan);border:none;border-radius:7px;padding:13px 34px 13px 38px;cursor:pointer;
+    box-shadow:0 0 34px rgba(79,195,255,.4)}
+  #startBtn:hover{background:#7ad4ff}
+
+  @media (max-width:900px){
+    #holo,#roster{display:none}
+    #log{max-width:60vw}
+    #rail{width:240px}
+  }
+  @media (prefers-reduced-motion:reduce){
+    .pill i{animation:none}
+  }
+</style>
+
+<canvas id="c3d"></canvas>
+<div id="vignette"></div>
+
+<div id="intro">
+  <div class="inner">
+    <h1>FISSION</h1>
+    <div class="sub">SMART CONTRACT-GOVERNED<br>AUTONOMOUS AI IMMUNE SYSTEM</div>
+    <div class="desc">A live 3D simulation of runtime defense: a prompt-injection attack strikes an
+      autonomous AI application, a smart-contract policy layer authorizes a defense agent, the agent
+      undergoes fission into four specialists, and the system contains, heals, records, and recovers
+      — with every action cryptographically bound and every agent destroyed on completion.</div>
+    <button id="startBtn">▸ INITIALIZE SIMULATION</button>
+  </div>
+</div>
+
+<div class="hud panel" id="rail">
+  <h1>FISSION</h1>
+  <div class="tag">RUNTIME DEFENSE · v2.4 · LIVE</div>
+  <span class="pill" id="pill"><i></i><span id="pillTxt">NOMINAL</span></span>
+  <div id="riskWrap">
+    <div class="lbl"><span>SYSTEM RISK</span><span id="riskVal">4%</span></div>
+    <div class="bar"><i id="riskBar"></i></div>
+  </div>
+  <div id="phase">
+    RUNTIME&nbsp;&nbsp;<b>AI-CORE-01 · 10 NODES</b><br>
+    POLICY&nbsp;&nbsp;&nbsp;<b id="phPolicy">CONTRACT 0x8F2A · IMMUTABLE</b><br>
+    AGENTS&nbsp;&nbsp;&nbsp;<b id="phAgents">0 ACTIVE</b>
+  </div>
+  <div id="legend">
+    <span><i style="background:var(--cyan);color:var(--cyan)"></i>HEALTHY</span>
+    <span><i style="background:var(--red);color:var(--red)"></i>THREAT</span>
+    <span><i style="background:var(--gold);color:var(--gold)"></i>GOVERNANCE</span>
+    <span><i style="background:var(--green);color:var(--green)"></i>DEFENSE</span>
+  </div>
+</div>
+
+<div class="hud panel" id="holo"><div id="holoBody"></div></div>
+
+<div class="hud panel" id="roster">
+  <h2>◈ DEFENSE AGENTS — SHARED MEMORY LINKED</h2>
+  <div id="rosterRows"></div>
+  <div class="ttlbar"><i id="ttlBar" style="width:100%"></i></div>
+  <div id="ttlTxt">LIFETIME 120.0s</div>
+</div>
+
+<div class="hud panel" id="log">
+  <h2>EVENT STREAM</h2>
+  <div id="logBody"></div>
+</div>
+
+<div class="hud panel" id="finale">
+  <h2>FISSION COMPLETE</h2>
+  <div class="sub">RUNTIME DEFENSE CYCLE · CLOSED</div>
+  <div class="fl"><span>ATTACK</span><b>NEUTRALIZED</b></div>
+  <div class="fl"><span>SYSTEM</span><b>RECOVERED</b></div>
+  <div class="fl"><span>PATCH</span><b>VALIDATED</b></div>
+  <div class="fl"><span>EVIDENCE</span><b>RECORDED ON LEDGER</b></div>
+  <div class="fl"><span>DEFENSE AGENTS</span><b>0 REMAINING</b></div>
+</div>
+
+<div class="hud" id="deck">
+  <div id="sceneTitle">
+    <div class="num" id="stNum">SCENE 01 / 11</div>
+    <div class="nm" id="stName" style="color:var(--cyan)">NORMAL OPERATION</div>
+    <div class="ds" id="stDesc">All subsystems healthy — requests flowing</div>
+  </div>
+  <div id="chips"></div>
+  <div id="ctrls">
+    <button id="btnPlay">❚❚ PAUSE</button>
+    <button id="btnRestart">↺ RESTART</button>
+  </div>
+</div>
+
+<script>
+'use strict';
+/* ================= FISSION 3D SIMULATION ENGINE ================= */
+const cv=document.getElementById('c3d'), ctx=cv.getContext('2d');
+let W=0,H=0,DPR=1;
+const REDUCED=matchMedia('(prefers-reduced-motion: reduce)').matches;
+function resize(){DPR=Math.min(devicePixelRatio||1,2);W=innerWidth;H=innerHeight;
+  cv.width=W*DPR;cv.height=H*DPR;cv.style.width=W+'px';cv.style.height=H+'px';
+  ctx.setTransform(DPR,0,0,DPR,0,0);}
+addEventListener('resize',resize);resize();
+
+/* ---------- colors ---------- */
+const C={cyan:[79,195,255],cyan2:[42,134,217],red:[255,77,109],gold:[245,196,81],
+  green:[70,230,160],ink:[220,234,254]};
+const rgba=(c,a)=>`rgba(${c[0]},${c[1]},${c[2]},${a})`;
+const mix=(a,b,t)=>[a[0]+(b[0]-a[0])*t,a[1]+(b[1]-a[1])*t,a[2]+(b[2]-a[2])*t];
+
+/* ---------- nodes & links ---------- */
+const N={
+  CORE:{l:'AI RUNTIME CORE', p:[0,0,0],      r:30, shape:'hex'},
+  LLM :{l:'LLM',             p:[190,0,-110], r:20, shape:'chip'},
+  MEM :{l:'MEMORY LAYER',    p:[0,0,-225],   r:19, shape:'cyl'},
+  VDB :{l:'VECTOR DB',       p:[-190,0,-110],r:19, shape:'cyl'},
+  DB  :{l:'INTERNAL DATABASE',p:[-190,0,110],r:19, shape:'cyl'},
+  REPO:{l:'CODE REPOSITORY', p:[0,0,225],    r:19, shape:'code'},
+  TOOL:{l:'TOOL EXECUTION',  p:[190,0,110],  r:19, shape:'gear'},
+  API :{l:'API GATEWAY',     p:[340,0,0],    r:18, shape:'gate'},
+  USERS:{l:'USERS',          p:[570,0,195],  r:17, shape:'person'},
+  NET :{l:'EXTERNAL INTERNET',p:[570,0,-195],r:17, shape:'globe'},
+  GOV :{l:'SMART CONTRACT GOVERNANCE',p:[0,245,-40],r:22,gold:true,shape:'shield'},
+  LEDGER:{l:'IMMUTABLE AUDIT LEDGER', p:[-240,245,-170],r:17,gold:true,shape:'blocks'},
+};
+for(const k in N){const n=N[k];n.id=k;n.heat=0;n.flash=0;n.pulse=Math.random()*6.28;}
+const LINKS=[['USERS','API'],['NET','API'],['API','CORE'],['CORE','LLM'],['CORE','MEM'],
+  ['CORE','VDB'],['CORE','TOOL'],['CORE','REPO'],['CORE','DB'],['MEM','LLM'],
+  ['TOOL','REPO'],['CORE','GOV'],['GOV','LEDGER']]
+  .map(([a,b])=>({a:N[a],b:N[b],gold:(N[a].gold||N[b].gold),off:Math.random()}));
+const ATTACK_PATH=[N.USERS,N.API,N.CORE,N.TOOL];
+
+/* ---------- camera ---------- */
+const cam={yaw:0.6,pitch:0.42,dist:880,tx:110,ty:40,tz:0,
+  gYaw:0.6,gPitch:0.42,gDist:880,gTx:110,gTy:40,gTz:0,spin:0.05,uYaw:0,uPitch:0};
+function camGoal(o){Object.assign(cam,{gPitch:o.pitch,gDist:o.dist,gTx:o.t[0],gTy:o.t[1],gTz:o.t[2],spin:o.spin});}
+function project(p){
+  let x=p[0]-cam.tx,y=p[1]-cam.ty,z=p[2]-cam.tz;
+  const yw=cam.yaw+cam.uYaw,cy=Math.cos(yw),sy=Math.sin(yw);
+  const x1=x*cy-z*sy,z1=x*sy+z*cy;
+  const pt=Math.max(-1.3,Math.min(1.3,cam.pitch+cam.uPitch)),cp=Math.cos(pt),sp=Math.sin(pt);
+  const y1=y*cp-z1*sp,z2=y*sp+z1*cp;
+  const zc=z2+cam.dist; if(zc<50)return null;
+  const s=920/zc;
+  return{x:W/2+x1*s,y:H/2-y1*s+26,s,z:zc};
+}
+
+/* ---------- drag / zoom ---------- */
+let drag=null;
+cv.addEventListener('pointerdown',e=>{drag={x:e.clientX,y:e.clientY};cv.classList.add('dragging');cv.setPointerCapture(e.pointerId);});
+cv.addEventListener('pointermove',e=>{if(!drag)return;
+  cam.uYaw+=(e.clientX-drag.x)*0.005; cam.uPitch+=(e.clientY-drag.y)*0.004;
+  drag={x:e.clientX,y:e.clientY};});
+cv.addEventListener('pointerup',e=>{drag=null;cv.classList.remove('dragging');});
+cv.addEventListener('wheel',e=>{e.preventDefault();
+  cam.gDist=Math.max(300,Math.min(1400,cam.gDist+e.deltaY*0.8));},{passive:false});
+
+/* ---------- particles ---------- */
+let parts=[];
+const PMAX=REDUCED?250:900;
+function burst(p,col,n,spd){for(let i=0;i<n&&parts.length<PMAX;i++){
+  const th=Math.random()*6.28,ph=Math.acos(2*Math.random()-1),v=spd*(0.3+Math.random());
+  parts.push({p:[p[0],p[1],p[2]],v:[v*Math.sin(ph)*Math.cos(th),v*Math.cos(ph),v*Math.sin(ph)*Math.sin(th)],
+    life:1,decay:0.6+Math.random()*0.9,col,sz:1.5+Math.random()*2.5});}}
+
+/* ---------- stars & architecture zones ---------- */
+const stars=[];for(let i=0;i<110;i++){const th=Math.random()*6.28,ph=Math.acos(2*Math.random()-1),R=1500;
+  stars.push({p:[R*Math.sin(ph)*Math.cos(th),R*Math.cos(ph)*0.6,R*Math.sin(ph)*Math.sin(th)],a:0.10+Math.random()*0.3});}
+const ZONES=[
+  {c:[0,-30,0],      rx:325,rz:325,col:C.cyan2,        a:.30,label:'AI APPLICATION RUNTIME'},
+  {c:[570,-30,0],    rx:230,rz:280,col:[150,160,190],  a:.25,label:'EXTERNAL WORLD'},
+  {c:[-110,215,-100],rx:255,rz:175,col:C.gold,         a:.30,label:'GOVERNANCE LAYER'},
+];
+
+/* ---------- defense agents ---------- */
+const AGENT_DEFS=[
+  {name:'PROMPTGUARD-ANALYZER', col:C.cyan},
+  {name:'PROMPTGUARD-TRACER',   col:[130,160,255]},
+  {name:'PROMPTGUARD-PATCHER',  col:C.green},
+  {name:'PROMPTGUARD-VALIDATOR',col:[120,240,220]},
+];
+let agents=[],agentTTL=120,motherAgent=null;
+const sigs=AGENT_DEFS.map(()=> '0x'+Array.from({length:6},()=>'0123456789abcdef'[Math.random()*16|0]).join(''));
+function spawnAgents(instant){
+  agents=AGENT_DEFS.map((d,i)=>({...d,sig:sigs[i],
+    pos:[N.CORE.p[0],N.CORE.p[1]+30,N.CORE.p[2]],
+    tgt:null,route:['CORE'],ri:0,dwell:0,alive:true,diss:0,bob:Math.random()*6.28}));
+  agentTTL=120;
+  if(instant)agents.forEach((a,i)=>{const n=N[a.route[0]];a.pos=[n.p[0]+20,n.p[1]+40,n.p[2]+20];});
+  renderRoster();
+}
+function setRoutes(map){agents.forEach(a=>{const key=a.name.split('-')[1];
+  if(map[key]){a.route=map[key];a.ri=0;a.dwell=0;}});}
+function agentTarget(a){const n=N[a.route[a.ri%a.route.length]];
+  return[n.p[0]+18*Math.sin(a.bob),n.p[1]+42+8*Math.cos(a.bob*1.3),n.p[2]+18*Math.cos(a.bob)];}
+function updAgents(dt){
+  let anyAlive=false;
+  for(const a of agents){
+    if(!a.alive){a.diss+=dt;continue;}
+    anyAlive=true;a.bob+=dt*1.5;
+    const t=agentTarget(a),dx=t[0]-a.pos[0],dy=t[1]-a.pos[1],dz=t[2]-a.pos[2];
+    const d=Math.hypot(dx,dy,dz);
+    if(d<14){a.dwell+=dt;if(a.dwell>0.8){a.dwell=0;a.ri++;}}
+    else{const sp=Math.min(d*2.4,190)*dt/d;a.pos[0]+=dx*sp;a.pos[1]+=dy*sp;a.pos[2]+=dz*sp;
+      if(Math.random()<(REDUCED?0.08:0.35)&&parts.length<PMAX)
+        parts.push({p:[...a.pos],v:[0,0,0],life:0.6,decay:1.6,col:a.col,sz:1.6});}
+  }
+  if(anyAlive){agentTTL=Math.max(0,agentTTL-dt);
+    document.getElementById('ttlBar').style.width=(agentTTL/120*100)+'%';
+    document.getElementById('ttlTxt').textContent='LIFETIME '+agentTTL.toFixed(1)+'s';}
+  document.getElementById('phAgents').textContent=
+    agents.filter(a=>a.alive).length+' ACTIVE';
+}
+function killAgent(i){const a=agents[i];if(a&&a.alive){a.alive=false;burst(a.pos,a.col,40,60);
+  const r=document.querySelectorAll('#rosterRows .arow')[i];if(r)r.classList.add('dead');}}
+function renderRoster(){
+  document.getElementById('rosterRows').innerHTML=agents.map((a,i)=>
+    `<div class="arow"><span class="adot" style="color:${rgba(a.col,1)}"></span>
+     <span class="aname">${a.name}</span><span class="asig">${a.sig}</span></div>`).join('');
+}
+
+/* ---------- world state flags ---------- */
+let toolDisabled=false,quarantine=0,sandbox=0,vulnHeat=0,govGlow=0,injecting=false,
+  ledgerFlash=0,neural=0,risk=4,riskGoal=4,attackT=-1;
+const vulnPts=Array.from({length:7},(_,i)=>{const a=i/7*6.28;
+  return[N.REPO.p[0]+34*Math.cos(a),N.REPO.p[1]+18*Math.sin(i*2.1),N.REPO.p[2]+34*Math.sin(a)];});
+
+/* ---------- HUD helpers ---------- */
+const $=id=>document.getElementById(id);
+let simClock=0;
+function stamp(){const s=simClock;return('0'+Math.floor(s/60)).slice(-2)+':'+('0'+Math.floor(s%60)).slice(-2)+'.'+Math.floor(s%1*10);}
+function log(msg,cls){const b=$('logBody');
+  const d=document.createElement('div');d.className='l'+(cls?' '+cls:'');
+  d.innerHTML=`<span class="t">${stamp()}</span>${msg}`;
+  b.prepend(d);while(b.children.length>9)b.lastChild.remove();}
+function setPill(txt,col){$('pillTxt').textContent=txt;$('pill').style.color=col;}
+function holo(html,on=true){$('holoBody').innerHTML=html;$('holo').classList.toggle('on',on&&!!html);}
+function chks(rows,cls){return rows.map((r,i)=>
+  `<div class="chk ${cls||''}" style="animation-delay:${i*0.55}s"><span class="box">✓</span><span>${r}</span></div>`).join('');}
+function fakeHash(){return 'sha256:'+Array.from({length:32},()=>'0123456789abcdef'[Math.random()*16|0]).join('');}
+const REPORT_HASH=fakeHash();
+
+/* ---------- panel builders ---------- */
+const P={
+  analysis:()=>`<h2 class="red">⬢ THREAT ANALYSIS AGENT</h2>
+    <div class="kv"><span class="k">ATTACK CLASSIFICATION</span><span class="v red">PROMPT INJECTION</span></div>
+    <div class="kv"><span class="k">CONFIDENCE</span><span class="v red" id="confV">0%</span></div>
+    <div class="kv"><span class="k">SEVERITY</span><span class="v red">HIGH</span></div>
+    <div class="kv"><span class="k">TARGET COMPONENT</span><span class="v">TOOL EXECUTION LAYER</span></div>
+    <div class="kv"><span class="k">VECTOR</span><span class="v">USERS → API GATEWAY</span></div>
+    <div class="kv"><span class="k">RISK LEVEL</span><span class="v red">ESCALATING</span></div>
+    <div class="stamp" style="animation-delay:4.5s">✒ ANALYSIS PACKET SIGNED · 0x3FA2…C41B</div>`,
+  contract:()=>`<h2>⬡ SMART CONTRACT POLICY LAYER</h2>
+    ${chks(['ATTACK TYPE = PROMPT INJECTION','CONFIDENCE 98% &gt; THRESHOLD 90%','RUNTIME POLICY VALID · EPOCH 1442','AUTHORIZATION GRANTED'])}
+    <div style="margin-top:12px;border-top:1px solid var(--line);padding-top:10px">
+    <div class="kv"><span class="k">DIRECTIVE</span><span class="v gold">DEPLOY PROMPTGUARD</span></div>
+    <div class="kv"><span class="k">PERMISSIONS</span><span class="v" style="font-size:9.5px;line-height:1.7">INSPECT PROMPTS · READ MEMORY<br>DISABLE TOOL · SANDBOX EXEC<br>PROPOSE PATCH</span></div>
+    <div class="kv"><span class="k">LIFETIME</span><span class="v gold">120 SECONDS</span></div></div>
+    <div class="stamp" style="animation-delay:4s">⬡ CONTRACT SIGNATURE · 0x8F2A…9D07</div>`,
+  tests:()=>`<h2 class="green">⬢ SANDBOX VALIDATION</h2>
+    ${chks(['SECURE PATCH GENERATED — PATCHER','ISOLATED SANDBOX LAUNCHED','SECURITY TESTS · 47/47 PASS','REGRESSION TESTS · 212/212 PASS','RE-INJECTION ATTEMPT · <b style="color:var(--red)">BLOCKED</b>'],'g')}
+    <div class="stamp green" style="animation-delay:5.5s">✓ PATCH VERIFIED · READY FOR REVIEW</div>`,
+  report:()=>`<h2>⬡ CRYPTOGRAPHIC EVIDENCE</h2>
+    <div class="kv"><span class="k">ATTACK ID</span><span class="v">ATK-2026-0710-0042</span></div>
+    <div class="kv"><span class="k">THREAT TYPE</span><span class="v red">PROMPT INJECTION</span></div>
+    <div class="kv"><span class="k">AFFECTED</span><span class="v">API · CORE · TOOL EXEC</span></div>
+    <div class="kv"><span class="k">ACTIONS</span><span class="v">QUARANTINE · REVOKE · PATCH</span></div>
+    <div class="kv"><span class="k">PATCH</span><span class="v green">GENERATED + VALIDATED</span></div>
+    <div class="kv"><span class="k">TIMESTAMP</span><span class="v">${new Date().toISOString().slice(0,19)}Z</span></div>
+    <div class="hashline">${REPORT_HASH}</div>
+    <div class="stamp" style="animation-delay:1.5s">⛓ COMMITTED TO IMMUTABLE AUDIT LEDGER</div>`,
+};
+
+/* ================= SCENES ================= */
+const SCENES=[
+{num:'01',name:'NORMAL OPERATION',col:'var(--cyan)',desc:'All subsystems healthy — requests flowing',dur:13,
+ cam:{pitch:.42,dist:880,t:[110,40,0],spin:.06},
+ enter(){setPill('NOMINAL','var(--cyan)');riskGoal=4;holo('');},
+ ev:[[1,()=>log('runtime heartbeat OK · 10/10 nodes','cyan')],
+     [4,()=>log('memory sync CORE ⇄ MEM ⇄ LLM')],
+     [7,()=>log('request batch 4,096 served · p99 118ms')],
+     [10,()=>log('policy contract 0x8F2A attested','gold')]]},
+{num:'02',name:'ATTACK BEGINS',col:'var(--red)',desc:'Malicious prompt injection entering via API gateway',dur:11,
+ cam:{pitch:.30,dist:620,t:[310,0,30],spin:.03},
+ enter(){setPill('THREAT DETECTED','var(--red)');injecting=true;attackT=0;},
+ ev:[[0.5,()=>log('anomalous prompt payload from USERS','red')],
+     [2,()=>{riskGoal=34;log('obfuscated instruction override detected','red');}],
+     [4,()=>{N.API.heat=1;N.API.flash=1;riskGoal=52;log('API GATEWAY compromised context','red');}],
+     [6,()=>{N.CORE.heat=.85;N.CORE.flash=1;riskGoal=62;log('injection reached AI RUNTIME CORE','red');}],
+     [8,()=>{N.TOOL.heat=.9;N.TOOL.flash=1;riskGoal=70;log('malicious tool-call chain forming','red');}]]},
+{num:'03',name:'THREAT ANALYSIS',col:'var(--red)',desc:'Threat Analysis Agent classifying the attack',dur:12,
+ cam:{pitch:.34,dist:540,t:[60,10,0],spin:.04},
+ enter(){setPill('ANALYZING','var(--red)');holo(P.analysis());riskGoal=74;},
+ tick(t){const c=$('confV');if(c)c.textContent=Math.min(98,Math.floor(t/6*98))+'%';},
+ ev:[[1,()=>log('threat analysis agent engaged','cyan')],
+     [3,()=>log('signature match: instruction-override family','red')],
+     [6,()=>log('classification: PROMPT INJECTION · conf 98%','red')],
+     [9,()=>log('analysis packet cryptographically signed','gold')]]},
+{num:'04',name:'SMART CONTRACT POLICY',col:'var(--gold)',desc:'Immutable governance layer authorizing response',dur:14,
+ cam:{pitch:.12,dist:620,t:[-40,185,-60],spin:.05},
+ enter(){setPill('AUTHORIZING','var(--gold)');govGlow=1;holo(P.contract());},
+ ev:[[1,()=>log('analysis packet → governance layer','gold')],
+     [3,()=>log('verifying immutable policy rules…','gold')],
+     [6,()=>log('confidence 98% > threshold 90% ✓','gold')],
+     [9,()=>log('AUTHORIZATION GRANTED · scope-limited','gold')],
+     [11,()=>log('directive: deploy PromptGuard · TTL 120s','gold')]]},
+{num:'05',name:'FISSION EVENT',col:'var(--green)',desc:'Defense agent divides into four specialists',dur:12,
+ cam:{pitch:.36,dist:580,t:[0,70,0],spin:.10},
+ enter(){setPill('FISSION','var(--green)');govGlow=.4;},
+ ev:[[1,()=>{burst([0,120,0],C.gold,60,80);log('defense agent materializing…','green');}],
+     [2.5,()=>{motherAgent={pos:[0,60,0]};}],
+     [4.5,()=>{motherAgent=null;burst([0,60,0],C.green,REDUCED?60:140,120);
+       spawnAgents(false);neural=1;$('roster').classList.add('on');
+       log('⬢ FISSION — 1 agent → 4 specialists','green');}],
+     [6,()=>log('unique cryptographic identities issued','gold')],
+     [8,()=>log('shared memory neural links established','green')],
+     [10,()=>log('scoped permissions bound · expiry armed','gold')]]},
+{num:'06',name:'AUTONOMOUS INVESTIGATION',col:'var(--cyan)',desc:'Specialists sweep the codebase like immune cells',dur:14,
+ cam:{pitch:.46,dist:660,t:[40,0,20],spin:.12},
+ enter(){setPill('INVESTIGATING','var(--cyan)');holo('');
+   setRoutes({ANALYZER:['CORE','LLM','MEM','LLM'],TRACER:['API','CORE','TOOL','API'],
+     PATCHER:['REPO','TOOL','REPO','CORE'],VALIDATOR:['DB','VDB','MEM','DB']});},
+ ev:[[1.5,()=>log('TRACER: walking execution paths','cyan')],
+     [3.5,()=>log('ANALYZER: prompt pipeline inspection','cyan')],
+     [5.5,()=>log('VALIDATOR: memory graph scan — 2 taints','red')],
+     [8,()=>{vulnHeat=1;N.REPO.flash=1;log('PATCHER: vulnerable function located','red');}],
+     [10.5,()=>log('unsafe eval in tool dispatcher · repo:L412','red')],
+     [12,()=>log('findings merged via shared memory','green')]]},
+{num:'07',name:'THREAT CONTAINMENT',col:'var(--red)',desc:'Isolate, revoke, quarantine — attack can no longer spread',dur:11,
+ cam:{pitch:.32,dist:540,t:[190,-10,110],spin:.04},
+ enter(){setPill('CONTAINING','var(--gold)');
+   setRoutes({ANALYZER:['CORE'],TRACER:['TOOL'],PATCHER:['REPO'],VALIDATOR:['MEM']});},
+ ev:[[1,()=>{quarantine=1;log('vulnerable execution path isolated','gold')}],
+     [3,()=>{toolDisabled=true;riskGoal=52;log('TOOL EXECUTION permissions revoked','gold');}],
+     [5,()=>{N.CORE.heat=0;N.API.heat=0;riskGoal=38;burst(N.MEM.p,C.green,40,60);
+       log('malicious prompt context quarantined','green');}],
+     [7,()=>{N.MEM.heat=0;riskGoal=30;log('memory contamination purged','green');}],
+     [9,()=>{N.TOOL.heat=0;log('kill-chain disconnected · spread = 0','green');}]]},
+{num:'08',name:'SELF-HEALING',col:'var(--green)',desc:'Patch generated, sandboxed, attacked, and verified',dur:14,
+ cam:{pitch:.36,dist:580,t:[0,-10,200],spin:.05},
+ enter(){setPill('SELF-HEALING','var(--green)');holo(P.tests());
+   setRoutes({ANALYZER:['CORE'],TRACER:['API'],PATCHER:['REPO'],VALIDATOR:['REPO']});},
+ ev:[[1,()=>log('PATCHER: secure patch generated','green')],
+     [3,()=>{sandbox=1;log('VALIDATOR: isolated sandbox launched','cyan');}],
+     [5.5,()=>{riskGoal=20;log('security tests 47/47 ✓','green');}],
+     [7.5,()=>{riskGoal=14;log('regression tests 212/212 ✓','green');}],
+     [9.5,()=>{burst(N.REPO.p,C.red,30,50);log('re-injection attempted → BLOCKED','red');}],
+     [11.5,()=>{vulnHeat=0;toolDisabled=false;sandbox=0;quarantine=0;riskGoal=8;
+       burst(N.REPO.p,C.green,60,70);log('✓ PATCH VERIFIED · tool restored','green');}]]},
+{num:'09',name:'EVIDENCE GENERATION',col:'var(--gold)',desc:'Cryptographic report committed to the audit ledger',dur:12,
+ cam:{pitch:.20,dist:620,t:[-180,190,-120],spin:.05},
+ enter(){setPill('RECORDING','var(--gold)');holo(P.report());
+   setRoutes({ANALYZER:['LEDGER'],TRACER:['LEDGER'],PATCHER:['LEDGER'],VALIDATOR:['LEDGER']});},
+ ev:[[2,()=>log('security report assembled · 6 fields','gold')],
+     [5,()=>log('report hash: '+REPORT_HASH.slice(7,23)+'…','gold')],
+     [8,()=>{ledgerFlash=1;burst(N.LEDGER.p,C.gold,60,60);
+       log('⛓ block appended to immutable ledger','gold');}],
+     [10,()=>log('evidence verifiable by any auditor','gold')]]},
+{num:'10',name:'AGENT SELF-TERMINATION',col:'var(--dim)',desc:'Certificates expire — every defense agent dissolves',dur:10,
+ cam:{pitch:.38,dist:620,t:[0,50,0],spin:.06},
+ enter(){setPill('DEMOBILIZING','var(--cyan)');holo('');riskGoal=3;},
+ ev:[[1,()=>{log('mission complete · initiating self-termination','cyan');}],
+     [2.5,()=>{killAgent(0);log('ANALYZER certificate expired · dissolved');}],
+     [4,()=>{killAgent(1);log('TRACER certificate expired · dissolved');}],
+     [5.5,()=>{killAgent(2);log('PATCHER certificate expired · dissolved');}],
+     [7,()=>{killAgent(3);neural=0;log('VALIDATOR certificate expired · dissolved');}],
+     [8.5,()=>{log('permissions revoked · memory links closed','green');
+       $('roster').classList.remove('on');}]]},
+{num:'11',name:'SYSTEM RECOVERED',col:'var(--green)',desc:'Only the immutable audit record persists',dur:14,
+ cam:{pitch:.46,dist:1180,t:[90,70,0],spin:.05},
+ enter(){setPill('RECOVERED','var(--green)');riskGoal=0;agents=[];
+   $('finale').classList.add('on');},
+ ev:[[2,()=>log('runtime returned to nominal state','green')],
+     [5,()=>log('0 defense agents remaining','green')],
+     [8,()=>log('audit record persists · hash anchored','gold')]],
+ exit(){$('finale').classList.remove('on');}},
+];
+
+/* ---------- baseline reconstruction (for scene jumping) ---------- */
+function baseline(i){
+  parts=[];agents=[];motherAgent=null;toolDisabled=false;quarantine=0;sandbox=0;
+  vulnHeat=0;govGlow=0;injecting=false;ledgerFlash=0;neural=0;attackT=-1;
+  for(const k in N){N[k].heat=0;N[k].flash=0;}
+  $('logBody').innerHTML='';$('finale').classList.remove('on');
+  $('roster').classList.remove('on');holo('');
+  const riskTab=[4,4,62,74,74,72,68,34,8,3,0];risk=riskGoal=riskTab[i];
+  if(i>=2&&i<=5){N.API.heat=1;N.CORE.heat=.85;N.TOOL.heat=.9;injecting=(i<=3);}
+  if(i>=3&&i<=4)govGlow=(i===3?1:.4);
+  if(i>=5&&i<=6)vulnHeat=1;
+  if(i===7){toolDisabled=true;quarantine=1;vulnHeat=1;N.TOOL.heat=0;}
+  if(i>=5&&i<=9){spawnAgents(true);neural=1;$('roster').classList.add('on');
+    agentTTL=120-[0,0,0,0,0,12,26,37,51,63][i];}
+}
+
+/* ---------- scene manager ---------- */
+let si=0,st=0,playing=false,started=false;
+const chipsEl=$('chips');
+SCENES.forEach((s,i)=>{const b=document.createElement('button');b.className='chip';
+  b.innerHTML=`<i></i><b>${s.num}</b>`;b.title=s.name;
+  b.addEventListener('click',()=>{if(!started)start();jump(i);});chipsEl.appendChild(b);});
+const chipEls=[...chipsEl.children];
+function enterScene(i){
+  si=i;st=0;const s=SCENES[i];s.ev.forEach(e=>e.fired=false);cam.uYaw*=.3;cam.uPitch*=.3;
+  camGoal(s.cam);
+  $('stNum').textContent=`SCENE ${s.num} / 11`;
+  $('stName').textContent=s.name;$('stName').style.color=s.col;
+  $('stDesc').textContent=s.desc;
+  chipEls.forEach((c,j)=>{c.classList.toggle('act',j===i);c.classList.toggle('done',j<i);
+    if(j>i)c.firstChild.style.width='0%';});
+  s.enter&&s.enter();
+}
+function jump(i){SCENES[si].exit&&SCENES[si].exit();baseline(i);
+  const clockTab=[0,13,24,36,50,62,76,87,101,113,123];simClock=clockTab[i];enterScene(i);playing=true;$('btnPlay').textContent='❚❚ PAUSE';}
+function start(){started=true;$('intro').classList.add('off');playing=true;
+  baseline(0);enterScene(0);}
+$('startBtn').addEventListener('click',start);
+$('btnPlay').addEventListener('click',()=>{if(!started){start();return;}
+  playing=!playing;$('btnPlay').textContent=playing?'❚❚ PAUSE':'▸ PLAY';});
+$('btnRestart').addEventListener('click',()=>{if(!started){start();return;}jump(0);});
+
+/* ---------- node icons (one recognizable glyph per component type) ---------- */
+function glyph(n,x,y,R,fill){
+  ctx.save();ctx.translate(x,y);
+  ctx.strokeStyle=fill;ctx.fillStyle=fill;
+  ctx.lineWidth=Math.max(1.3,R*.13);ctx.lineJoin='round';ctx.lineCap='round';
+  const r=R*.60;
+  switch(n.shape){
+    case 'hex':{ctx.beginPath();
+      for(let i=0;i<6;i++){const a=i/6*6.283-Math.PI/2;
+        i?ctx.lineTo(r*Math.cos(a),r*Math.sin(a)):ctx.moveTo(r*Math.cos(a),r*Math.sin(a));}
+      ctx.closePath();ctx.stroke();
+      ctx.beginPath();ctx.arc(0,0,r*.3,0,6.283);ctx.fill();break;}
+    case 'chip':{const s=r*.7;ctx.strokeRect(-s,-s,2*s,2*s);
+      for(const i of[-1,0,1]){
+        ctx.beginPath();ctx.moveTo(i*s*.6,-s);ctx.lineTo(i*s*.6,-s-r*.3);ctx.stroke();
+        ctx.beginPath();ctx.moveTo(i*s*.6,s);ctx.lineTo(i*s*.6,s+r*.3);ctx.stroke();}
+      ctx.font=`700 ${Math.max(7,r*.75)}px "Cascadia Mono",Consolas,monospace`;
+      ctx.textAlign='center';ctx.textBaseline='middle';ctx.fillText('AI',0,1);break;}
+    case 'cyl':{const w=r*.75,h=r*.55,e=r*.3;
+      ctx.beginPath();ctx.ellipse(0,-h,w,e,0,0,6.283);ctx.stroke();
+      ctx.beginPath();ctx.moveTo(-w,-h);ctx.lineTo(-w,h);ctx.stroke();
+      ctx.beginPath();ctx.moveTo(w,-h);ctx.lineTo(w,h);ctx.stroke();
+      ctx.beginPath();ctx.ellipse(0,h,w,e,0,0,Math.PI);ctx.stroke();break;}
+    case 'gear':{ctx.beginPath();ctx.arc(0,0,r*.55,0,6.283);ctx.stroke();
+      for(let i=0;i<8;i++){const a=i/8*6.283;
+        ctx.beginPath();ctx.moveTo(r*.62*Math.cos(a),r*.62*Math.sin(a));
+        ctx.lineTo(r*.95*Math.cos(a),r*.95*Math.sin(a));ctx.stroke();}
+      ctx.beginPath();ctx.arc(0,0,r*.18,0,6.283);ctx.fill();break;}
+    case 'gate':{const h=r*.85;
+      ctx.strokeRect(-r*.8,-h,r*.5,2*h);ctx.strokeRect(r*.3,-h,r*.5,2*h);
+      ctx.beginPath();ctx.moveTo(-r*.3,0);ctx.lineTo(r*.3,0);ctx.stroke();break;}
+    case 'person':{ctx.beginPath();ctx.arc(0,-r*.4,r*.32,0,6.283);ctx.fill();
+      ctx.beginPath();ctx.arc(0,r*.75,r*.72,Math.PI,0);ctx.fill();break;}
+    case 'globe':{ctx.beginPath();ctx.arc(0,0,r*.8,0,6.283);ctx.stroke();
+      ctx.beginPath();ctx.ellipse(0,0,r*.36,r*.8,0,0,6.283);ctx.stroke();
+      ctx.beginPath();ctx.moveTo(-r*.8,0);ctx.lineTo(r*.8,0);ctx.stroke();break;}
+    case 'shield':{ctx.beginPath();ctx.moveTo(0,-r*.9);
+      ctx.lineTo(r*.75,-r*.55);ctx.lineTo(r*.75,r*.1);
+      ctx.quadraticCurveTo(r*.75,r*.6,0,r*.95);
+      ctx.quadraticCurveTo(-r*.75,r*.6,-r*.75,r*.1);
+      ctx.lineTo(-r*.75,-r*.55);ctx.closePath();ctx.stroke();
+      ctx.beginPath();ctx.moveTo(-r*.3,0);ctx.lineTo(-r*.05,r*.3);ctx.lineTo(r*.38,-r*.25);ctx.stroke();break;}
+    case 'blocks':{const s=r*.34;
+      for(const dx of[-r*.72,0,r*.72])ctx.strokeRect(dx-s,-s,2*s,2*s);
+      ctx.beginPath();ctx.moveTo(-r*.72+s,0);ctx.lineTo(-s,0);ctx.stroke();
+      ctx.beginPath();ctx.moveTo(s,0);ctx.lineTo(r*.72-s,0);ctx.stroke();break;}
+    case 'code':{ctx.font=`700 ${Math.max(8,r)}px "Cascadia Mono",Consolas,monospace`;
+      ctx.textAlign='center';ctx.textBaseline='middle';ctx.fillText('</>',0,1);break;}
+  }
+  ctx.restore();
+}
+
+/* ================= RENDER ================= */
+let last=performance.now(),gt=0;
+function frame(now){
+  requestAnimationFrame(frame);
+  let dt=Math.min(0.05,(now-last)/1000);last=now;gt+=dt;
+  if(!playing)dt=0;
+  simClock+=dt;
+
+  /* camera easing */
+  const k=1-Math.exp(-dt*2.2);
+  cam.yaw+=cam.spin*dt;
+  cam.pitch+=(cam.gPitch-cam.pitch)*k;cam.dist+=(cam.gDist-cam.dist)*k;
+  cam.tx+=(cam.gTx-cam.tx)*k;cam.ty+=(cam.gTy-cam.ty)*k;cam.tz+=(cam.gTz-cam.tz)*k;
+
+  /* scene clock */
+  if(started&&playing){
+    st+=dt;const s=SCENES[si];
+    for(const e of s.ev)if(!e.fired&&st>=e[0]){e.fired=true;e[1]();}
+    s.tick&&s.tick(st,dt);
+    chipEls[si].firstChild.style.width=Math.min(100,st/s.dur*100)+'%';
+    if(st>=s.dur){s.exit&&s.exit();
+      if(si<SCENES.length-1)enterScene(si+1);
+      else{playing=false;$('btnPlay').textContent='▸ REPLAY';
+        $('btnPlay').onclick=null;}}
+  }
+
+  /* risk meter */
+  risk+=(riskGoal-risk)*Math.min(1,dt*1.8);
+  $('riskVal').textContent=Math.round(risk)+'%';
+  $('riskBar').style.width=Math.max(3,risk)+'%';
+  $('riskVal').style.color=risk>60?'var(--red)':risk>25?'var(--gold)':'var(--green)';
+
+  /* world updates */
+  if(injecting&&attackT>=0){attackT+=dt;
+    if(Math.random()<(REDUCED?0.25:0.9)){
+      const seg=Math.min(2,Math.floor(attackT/3)),a=ATTACK_PATH[seg].p,b=ATTACK_PATH[seg+1].p,
+        u=Math.random();
+      if(parts.length<PMAX)parts.push({p:[a[0]+(b[0]-a[0])*u+(Math.random()-.5)*18,
+        a[1]+(b[1]-a[1])*u+(Math.random()-.5)*18,a[2]+(b[2]-a[2])*u+(Math.random()-.5)*18],
+        v:[(b[0]-a[0])*.4,(b[1]-a[1])*.4,(b[2]-a[2])*.4],life:1,decay:1.1,col:C.red,sz:2.2});}}
+  if(si>2)injecting=false;
+  updAgents(dt);
+  for(const kk in N){const n=N[kk];n.pulse+=dt*2;n.flash=Math.max(0,n.flash-dt*.7);}
+  ledgerFlash=Math.max(0,ledgerFlash-dt*.25);
+  for(let i=parts.length-1;i>=0;i--){const p=parts[i];p.life-=p.decay*dt;
+    if(p.life<=0){parts.splice(i,1);continue;}
+    p.p[0]+=p.v[0]*dt;p.p[1]+=p.v[1]*dt;p.p[2]+=p.v[2]*dt;}
+
+  /* ---------- draw ---------- */
+  ctx.clearRect(0,0,W,H);
+  /* stars */
+  for(const s of stars){const pr=project(s.p);if(!pr)continue;
+    ctx.fillStyle=rgba(C.ink,s.a*.5);ctx.fillRect(pr.x,pr.y,1.3,1.3);}
+  /* architecture zone platforms */
+  for(const Z of ZONES){
+    ctx.beginPath();let zok=true;
+    for(let i=0;i<=64;i++){const a=i/64*6.283;
+      const pr=project([Z.c[0]+Z.rx*Math.cos(a),Z.c[1],Z.c[2]+Z.rz*Math.sin(a)]);
+      if(!pr){zok=false;break;}
+      i?ctx.lineTo(pr.x,pr.y):ctx.moveTo(pr.x,pr.y);}
+    if(!zok)continue;
+    ctx.closePath();
+    ctx.fillStyle=rgba(Z.col,.035);ctx.fill();
+    ctx.setLineDash([5,7]);ctx.strokeStyle=rgba(Z.col,Z.a);ctx.lineWidth=1.2;
+    ctx.stroke();ctx.setLineDash([]);
+    const lp=project([Z.c[0],Z.c[1],Z.c[2]+Z.rz]);
+    if(lp){ctx.font='700 11px "Cascadia Mono",Consolas,monospace';ctx.textAlign='center';
+      ctx.fillStyle=rgba(Z.col,.8);ctx.fillText(Z.label,lp.x,lp.y+18);}
+  }
+  /* links */
+  for(const L of LINKS){
+    const pa=project(L.a.p),pb=project(L.b.p);if(!pa||!pb)continue;
+    const heat=Math.max(L.a.heat,L.b.heat);
+    const isTool=(L.a.id==='TOOL'||L.b.id==='TOOL');
+    let col=L.gold?C.gold:mix(C.cyan2,C.red,heat);
+    let alpha=L.gold?(0.12+govGlow*0.5):0.28+heat*.3;
+    ctx.strokeStyle=rgba(col,alpha);ctx.lineWidth=1.6;
+    ctx.setLineDash(toolDisabled&&isTool?[4,6]:[]);
+    if(toolDisabled&&isTool){ctx.strokeStyle=rgba([120,130,150],.35);}
+    ctx.beginPath();ctx.moveTo(pa.x,pa.y);ctx.lineTo(pb.x,pb.y);ctx.stroke();
+    ctx.setLineDash([]);
+    /* pulses */
+    if(!(toolDisabled&&isTool)){
+      const np=L.gold?1:2;
+      for(let i=0;i<np;i++){const u=(gt*.22+L.off+i/np)%1;
+        const p3=[L.a.p[0]+(L.b.p[0]-L.a.p[0])*u,L.a.p[1]+(L.b.p[1]-L.a.p[1])*u,L.a.p[2]+(L.b.p[2]-L.a.p[2])*u];
+        const pp=project(p3);if(!pp)continue;
+        ctx.fillStyle=rgba(col,.9);ctx.beginPath();
+        ctx.arc(pp.x,pp.y,1.8*pp.s,0,6.283);ctx.fill();}}
+  }
+  /* neural links between agents */
+  if(neural>0){const alive=agents.filter(a=>a.alive);
+    ctx.lineWidth=.8;
+    for(let i=0;i<alive.length;i++)for(let j=i+1;j<alive.length;j++){
+      const pa=project(alive[i].pos),pb=project(alive[j].pos);if(!pa||!pb)continue;
+      ctx.strokeStyle=rgba(C.green,.14+.1*Math.sin(gt*3+i+j));
+      ctx.beginPath();ctx.moveTo(pa.x,pa.y);ctx.lineTo(pb.x,pb.y);ctx.stroke();}}
+  /* vulnerable code cluster */
+  if(vulnHeat>0){for(let i=0;i<vulnPts.length;i++){const pr=project(vulnPts[i]);if(!pr)continue;
+    const a=vulnHeat*(0.5+0.5*Math.sin(gt*5+i));
+    ctx.fillStyle=rgba(C.red,a);ctx.beginPath();ctx.arc(pr.x,pr.y,2.4*pr.s,0,6.283);ctx.fill();}}
+  /* sandbox cube at REPO */
+  if(sandbox>0){const c=N.REPO.p,e=46,V=[];
+    for(let i=0;i<8;i++)V.push(project([c[0]+(i&1?e:-e),c[1]+(i&2?e:-e)+30,c[2]+(i&4?e:-e)]));
+    const E=[[0,1],[2,3],[4,5],[6,7],[0,2],[1,3],[4,6],[5,7],[0,4],[1,5],[2,6],[3,7]];
+    ctx.strokeStyle=rgba(C.green,.4+.2*Math.sin(gt*4));ctx.lineWidth=1;
+    for(const[a,b]of E){if(V[a]&&V[b]){ctx.beginPath();ctx.moveTo(V[a].x,V[a].y);ctx.lineTo(V[b].x,V[b].y);ctx.stroke();}}}
+  /* quarantine ring at TOOL */
+  if(quarantine>0){const c=N.TOOL.p;ctx.setLineDash([6,5]);ctx.lineWidth=1.4;
+    ctx.strokeStyle=rgba(toolDisabled?C.red:C.green,.7);
+    ctx.beginPath();let ok=true;
+    for(let i=0;i<=40;i++){const a=i/40*6.283+gt*.8;
+      const pr=project([c[0]+40*Math.cos(a),c[1]+10*Math.sin(a*3),c[2]+40*Math.sin(a)]);
+      if(!pr){ok=false;break;}i?ctx.lineTo(pr.x,pr.y):ctx.moveTo(pr.x,pr.y);}
+    if(ok)ctx.stroke();ctx.setLineDash([]);}
+  /* nodes (depth sorted) */
+  const order=Object.values(N).map(n=>({n,pr:project(n.p)})).filter(o=>o.pr)
+    .sort((a,b)=>b.pr.z-a.pr.z);
+  for(const{n,pr}of order){
+    let col=n.gold?C.gold:mix(C.cyan,C.red,n.heat);
+    const R=n.r*pr.s;
+    const breathe=1+0.05*Math.sin(n.pulse)+(n.flash*0.35)+(n.id==='GOV'?govGlow*.25:0)+
+      (n.id==='LEDGER'?ledgerFlash*.4:0);
+    const glowA=(n.gold?(n.id==='GOV'?0.18+govGlow*.4:0.18+ledgerFlash*.5):0.22+n.heat*.35+n.flash*.4)*breathe;
+    const g=ctx.createRadialGradient(pr.x,pr.y,0,pr.x,pr.y,R*2.6);
+    g.addColorStop(0,rgba(col,Math.min(.75,glowA)));g.addColorStop(1,rgba(col,0));
+    ctx.fillStyle=g;ctx.beginPath();ctx.arc(pr.x,pr.y,R*2.6,0,6.283);ctx.fill();
+    /* dark disc behind the icon so it reads clearly */
+    ctx.fillStyle='rgba(5,9,18,.85)';
+    ctx.beginPath();ctx.arc(pr.x,pr.y,R*breathe,0,6.283);ctx.fill();
+    ctx.strokeStyle=rgba(col,.9);ctx.lineWidth=1.6;
+    ctx.beginPath();ctx.arc(pr.x,pr.y,R*breathe,0,6.283);ctx.stroke();
+    glyph(n,pr.x,pr.y,R,rgba(mix(col,[255,255,255],.55),.95));
+    if(n.id==='GOV'){ /* governance halo */
+      ctx.strokeStyle=rgba(C.gold,.25+govGlow*.5);
+      ctx.beginPath();ctx.arc(pr.x,pr.y,R*1.6+4*Math.sin(gt*2),0,6.283);ctx.stroke();}
+    /* label pill — dark backing so text never blends into lines behind it */
+    const fs=Math.max(9.5,Math.min(13,11*pr.s*1.35));
+    ctx.font=`600 ${fs}px "Cascadia Mono",Consolas,monospace`;
+    const tw=ctx.measureText(n.l).width;
+    const ly=pr.y+R*breathe+8;
+    ctx.fillStyle='rgba(4,9,18,.78)';
+    ctx.strokeStyle=rgba(col,.4);ctx.lineWidth=1;
+    ctx.beginPath();ctx.roundRect(pr.x-tw/2-8,ly,tw+16,fs+9,5);ctx.fill();ctx.stroke();
+    ctx.textAlign='center';ctx.textBaseline='middle';
+    ctx.fillStyle=rgba(mix(col,C.ink,.6),.97);
+    ctx.fillText(n.l,pr.x,ly+(fs+9)/2+0.5);
+    if(toolDisabled&&n.id==='TOOL'){ctx.fillStyle=rgba(C.red,.95);
+      ctx.fillText('⊘ PERMISSIONS REVOKED',pr.x,ly+fs+9+fs*0.9);}
+    ctx.textBaseline='alphabetic';
+  }
+  /* mother agent (pre-fission) */
+  if(motherAgent){const pr=project(motherAgent.pos);
+    if(pr){const R=14*pr.s*(1+.2*Math.sin(gt*8));
+      const g=ctx.createRadialGradient(pr.x,pr.y,0,pr.x,pr.y,R*3);
+      g.addColorStop(0,rgba(C.green,.7));g.addColorStop(1,rgba(C.green,0));
+      ctx.fillStyle=g;ctx.beginPath();ctx.arc(pr.x,pr.y,R*3,0,6.283);ctx.fill();
+      ctx.fillStyle='#eafff5';ctx.beginPath();ctx.arc(pr.x,pr.y,R*.5,0,6.283);ctx.fill();}}
+  /* agents */
+  ctx.globalCompositeOperation='lighter';
+  for(const a of agents){if(!a.alive)continue;
+    const pr=project(a.pos);if(!pr)continue;
+    const R=7*pr.s;
+    const g=ctx.createRadialGradient(pr.x,pr.y,0,pr.x,pr.y,R*3.4);
+    g.addColorStop(0,rgba(a.col,.55));g.addColorStop(1,rgba(a.col,0));
+    ctx.fillStyle=g;ctx.beginPath();ctx.arc(pr.x,pr.y,R*3.4,0,6.283);ctx.fill();
+    ctx.save();ctx.translate(pr.x,pr.y);ctx.rotate(gt*2);
+    ctx.fillStyle=rgba(mix(a.col,[255,255,255],.6),1);
+    ctx.fillRect(-R*.6,-R*.6,R*1.2,R*1.2);ctx.restore();
+    ctx.font=`600 9px "Cascadia Mono",Consolas,monospace`;ctx.textAlign='center';
+    ctx.fillStyle=rgba(a.col,.9);
+    ctx.fillText(a.name.split('-')[1],pr.x,pr.y-R*2.6);}
+  /* particles */
+  for(const p of parts){const pr=project(p.p);if(!pr)continue;
+    ctx.fillStyle=rgba(p.col,Math.min(.85,p.life));
+    ctx.beginPath();ctx.arc(pr.x,pr.y,p.sz*pr.s,0,6.283);ctx.fill();}
+  ctx.globalCompositeOperation='source-over';
+}
+requestAnimationFrame(frame);
+</script>
+
+</body>
+</html>
